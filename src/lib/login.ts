@@ -1,4 +1,4 @@
-export const SENHA_INICIAL = "12345";
+export const SENHA_INICIAL = "123456";
 export const DOMINIO_LOGIN = "castor.local";
 
 /** "joao.silva" -> "joao.silva@castor.local"; e-mails completos são mantidos. */
