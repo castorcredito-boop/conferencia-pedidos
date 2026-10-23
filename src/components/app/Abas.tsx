@@ -385,12 +385,29 @@ export function AbaBusca() {
 export function AbaRegistros({ pedidos, setor }: { pedidos: Pedido[]; setor: Setor }) {
   const [status, setStatus] = useState<"todos" | StatusPedido>("todos");
   const [filtro, setFiltro] = useState("");
-  const meus = useMemo(
-    () => pedidos.filter((p) => p.setor_origem === setor || p.setor_destino === setor),
-    [pedidos, setor],
-  );
-  const visiveis = meus.filter((p) => (status === "todos" || p.status === status) && p.numero.includes(limparNumero(filtro)));
 
+  const meus = useMemo(() => {
+    const hoje = new Date();
+    const ano = hoje.getFullYear();
+    const mes = hoje.getMonth();
+    const dia = hoje.getDate();
+
+    return pedidos.filter((p) => {
+      // 1. Somente pedidos originados pelo setor do usuário logado
+      if (p.setor_origem !== setor) return false;
+
+      // 2. Somente pedidos com data de hoje
+      if (!p.created_at) return false;
+      const dataCriacao = new Date(p.created_at);
+      return (
+        dataCriacao.getFullYear() === ano &&
+        dataCriacao.getMonth() === mes &&
+        dataCriacao.getDate() === dia
+      );
+    });
+  }, [pedidos, setor]);
+
+  const visiveis = meus.filter((p) => (status === "todos" || p.status === status) && p.numero.includes(limparNumero(filtro)));
   return (
     <Painel
       titulo={`Registros do setor (${visiveis.length})`}
