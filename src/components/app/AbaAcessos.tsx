@@ -27,7 +27,7 @@ export function AbaAcessos() {
     mutationFn: (v: { login: string; setor: Setor | null }) => salvarUsuario(v),
     onSuccess: (r, v) => {
       setLogin("");
-      toast.success(v.setor ? (r.criado ? "Usuário criado. Senha de primeiro acesso: 12345" : "Usuário salvo e senha resetada para 12345") : "Senha resetada para 12345");
+      toast.success(v.setor ? (r.criado ? "Usuário criado. Senha de primeiro acesso: 123456" : "Usuário salvo e senha resetada para 123456") : "Senha resetada para 123456");
       qc.invalidateQueries({ queryKey: ["acessos"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -57,7 +57,7 @@ export function AbaAcessos() {
         </select>
         <Button type="submit" disabled={salvar.isPending}>Criar usuário</Button>
       </form>
-      <p className="text-xs text-muted-foreground">O usuário entra com o login e a senha 12345 e cria a própria senha. Se esquecer, clique na chave para resetar para 12345. Para mudar de setor, crie o mesmo login de novo com o setor novo.</p>
+      <p className="text-xs text-muted-foreground">O usuário entra com o login e a senha 123456 e cria a própria senha. Se esquecer, clique na chave para resetar para 123456. Para mudar de setor, crie o mesmo login de novo com o setor novo.</p>
       {SETORES.map((s) => {
         const itens = (acessos.data ?? []).filter((a) => a.setor === s);
         return (
@@ -68,7 +68,7 @@ export function AbaAcessos() {
               <div key={a.email} className="flex items-center justify-between border-b px-4 py-2 text-sm last:border-0">
                 <span>{emailParaLogin(a.email)}{a.trocar_senha && <span className="ml-2 text-xs text-muted-foreground">(aguardando 1º acesso)</span>}</span>
                 <div>
-                  <Button variant="ghost" size="sm" title="Resetar senha para 12345" onClick={() => confirm(`Resetar a senha de ${emailParaLogin(a.email)} para 12345?`) && salvar.mutate({ login: a.email, setor: null })}>
+                  <Button variant="ghost" size="sm" title="Resetar senha para 123456" onClick={() => confirm(`Resetar a senha de ${emailParaLogin(a.email)} para 123456?`) && salvar.mutate({ login: a.email, setor: null })}>
                     <KeyRound className="size-4" />
                   </Button>
                   <Button variant="ghost" size="sm" title="Remover acesso" onClick={() => confirm(`Remover acesso de ${emailParaLogin(a.email)}?`) && remover.mutate(a.email)}>
