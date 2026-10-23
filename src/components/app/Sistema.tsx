@@ -1,37 +1,51 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
-import { LogOut, PackageCheck } from "lucide-react";
+import { LogOut, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SETOR_LABEL, type Pedido, type Setor } from "@/lib/pedidos";
 import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros } from "./Abas";
 import { AbaAcessos } from "./AbaAcessos";
+import { TrocarSenha } from "./TrocarSenha";
+import { emailParaLogin } from "@/lib/login";
 
 export function Sistema({ session }: { session: Session }) {
   const qc = useQueryClient();
   const perfil = useQuery({
     queryKey: ["perfil", session.user.id],
     queryFn: async () => {
-      const [s, a] = await Promise.all([supabase.rpc("meu_setor"), supabase.rpc("sou_admin")]);
+      const [s, a, t] = await Promise.all([supabase.rpc("meu_setor"), supabase.rpc("sou_admin"), supabase.rpc("preciso_trocar_senha")]);
       if (s.error) throw s.error;
       if (a.error) throw a.error;
-      return { setor: (s.data ?? null) as Setor | null, admin: !!a.data };
+      if (t.error) throw t.error;
+      return { setor: (s.data ?? null) as Setor | null, admin: !!a.data, trocar: !!t.data };
     },
   });
 
   const pedidos = useQuery({
     queryKey: ["pedidos"],
-    enabled: !!perfil.data?.setor,
+    enabled: !!perfil.data?.setor && !perfil.data?.trocar,
+    refetchInterval: 10000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("pedidos")
-        .select("*")
-        .order("updated_at", { ascending: false })
-        .limit(5000);
-      if (error) throw error;
-      return data as Pedido[];
+      // Busca em páginas de 1000 (limite do servidor por consulta). Confirmados: só últimos 60 dias.
+      const desde = new Date(Date.now() - 60 * 864e5).toISOString();
+      const todos: Pedido[] = [];
+      for (let de = 0; true; de += 1000) {
+        const { data, error } = await supabase
+          .from("pedidos")
+          .select("*")
+          .is("excluido_em", null)
+          .or(`status.neq.confirmado,updated_at.gte.${desde}`)
+          .order("seq", { ascending: true })
+          .range(de, de + 999);
+        if (error) throw error;
+        todos.push(...(data as Pedido[]));
+        if (data.length < 1000) break;
+      }
+      return todos;
     },
   });
 
@@ -54,6 +68,9 @@ export function Sistema({ session }: { session: Session }) {
   }
 
   if (perfil.isLoading) return <div className="min-h-screen bg-background" />;
+  if (perfil.data?.trocar) {
+    return <TrocarSenha onSair={sair} onPronto={() => qc.invalidateQueries({ queryKey: ["perfil"] })} />;
+  }
 
   const setor = perfil.data?.setor ?? null;
   const admin = perfil.data?.admin ?? false;
@@ -64,7 +81,7 @@ export function Sistema({ session }: { session: Session }) {
         <div className="w-full max-w-md rounded-xl border bg-card p-8 shadow-card">
           <h1 className="text-xl font-semibold">Acesso não liberado</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            O e-mail <span className="font-medium text-foreground">{session.user.email}</span> não está cadastrado em nenhum setor. Peça ao administrador para liberar seu acesso.
+            O e-mail <span className="font-medium text-foreground">{emailParaLogin(session.user.email ?? "")}</span> não está cadastrado em nenhum setor. Peça ao administrador para liberar seu acesso.
           </p>
           <Button className="mt-6 w-full" variant="outline" onClick={sair}>
             <LogOut className="size-4" /> Sair
@@ -79,7 +96,7 @@ export function Sistema({ session }: { session: Session }) {
       <div className="min-h-screen bg-background">
         <header className="border-b bg-card">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-            <p className="text-sm font-semibold">Administração de acessos · {session.user.email}</p>
+            <p className="text-sm font-semibold">Administração de acessos · {emailParaLogin(session.user.email ?? "")}</p>
             <Button variant="ghost" size="sm" onClick={sair}><LogOut className="size-4" /> Sair</Button>
           </div>
         </header>
@@ -110,12 +127,12 @@ export function Sistema({ session }: { session: Session }) {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
             <div className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <PackageCheck className="size-5" />
+              <FileText className="size-5" />
             </div>
             <div>
               <p className="text-sm font-semibold leading-tight">Conferência de Pedidos</p>
               <p className="text-xs text-muted-foreground">
-                Setor <span className="font-medium text-foreground">{SETOR_LABEL[setor]}</span> · {session.user.email}
+                Setor <span className="font-medium text-foreground">{SETOR_LABEL[setor]}</span> · {emailParaLogin(session.user.email ?? "")}
               </p>
             </div>
           </div>
@@ -144,7 +161,7 @@ export function Sistema({ session }: { session: Session }) {
             <TabsTrigger value="registros">Registros</TabsTrigger>
             {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
           </TabsList>
-          <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} /></TabsContent>
+          <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
           <TabsContent value="enviar"><AbaEnviar setor={setor} email={session.user.email ?? ""} pendentes={meusPendentes} /></TabsContent>
           <TabsContent value="devolvidos"><AbaDevolvidos pedidos={devolvidos} /></TabsContent>
           <TabsContent value="busca"><AbaBusca /></TabsContent>

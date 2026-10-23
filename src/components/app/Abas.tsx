@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, RotateCcw, Search, Send, Undo2, CheckCheck } from "lucide-react";
+import { Download, RotateCcw, Search, Send, Undo2, CheckCheck, Trash2, PackagePlus, PackageX } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import {
   SETORES, SETOR_LABEL, STATUS_LABEL, exportarCsv, formatarData, limparNumero, parseLote,
   type Evento, type Pedido, type Setor, type StatusPedido,
 } from "@/lib/pedidos";
+import { emBlocos, LIMITE_LOTE, emailParaLogin } from "@/lib/login";
 
 function Painel({ titulo, acoes, children }: { titulo: string; acoes?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -46,35 +47,54 @@ const Num = ({ v }: { v: string }) => <span className="font-mono font-semibold">
 export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: string; pendentes: Pedido[] }) {
   const qc = useQueryClient();
   const destinos = SETORES.filter((s) => s !== setor);
-  const [destino, setDestino] = useState<Setor>(destinos[0]!);
+  const [destino, setDestino] = useState<Setor>(destinos[0] ?? "COMERCIAL");
   const [lote, setLote] = useState("");
   const [obs, setObs] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [sucesso, setSucesso] = useState(false);
   const numeros = parseLote(lote);
 
   async function enviar() {
     if (!numeros.length) return;
+    if (numeros.length > LIMITE_LOTE) { toast.error(`Envie no máximo ${LIMITE_LOTE} pedidos por vez. Você colou ${numeros.length}.`); return; }
+    setSucesso(false);
     setEnviando(true);
-    let ok = 0;
-    const duplicados: string[] = [];
-    for (const numero of numeros) {
-      const { error } = await supabase.from("pedidos").insert({
-        numero, setor_origem: setor, setor_destino: destino, observacao: obs.trim() || null, criado_por_email: email,
-      });
-      if (!error) ok++;
-      else if (error.code === "23505") duplicados.push(numero);
-      else { toast.error(`Erro no pedido ${numero}: ${error.message}`); break; }
+    try {
+      // Descobre quais já estão em aberto nesse setor (em blocos, para não estourar o tamanho da consulta)
+      const abertos = new Set<string>();
+      for (const bloco of emBlocos(numeros, 150)) {
+        const { data, error } = await supabase.from("pedidos").select("numero")
+          .eq("setor_destino", destino).neq("status", "confirmado").is("excluido_em", null).in("numero", bloco);
+        if (error) throw error;
+        data.forEach((d) => abertos.add(d.numero));
+      }
+      const novos = numeros.filter((n) => !abertos.has(n));
+      let ok = 0;
+      // Insere em blocos, na ordem digitada (a coluna seq guarda essa ordem)
+      for (const bloco of emBlocos(novos, 100)) {
+        const { error } = await supabase.from("pedidos").insert(bloco.map((numero) => ({
+          numero, setor_origem: setor, setor_destino: destino, observacao: obs.trim() || null, criado_por_email: email,
+        })));
+        if (error) throw error;
+        ok += bloco.length;
+      }
+      if (ok) setSucesso(true);
+      if (ok) toast.success("Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.", { duration: 10000 });
+      if (abertos.size) toast.warning(`Já estavam em aberto nesse setor (não reenviados): ${[...abertos].join(", ")}`, { duration: 10000 });
+      setLote(""); setObs("");
+    } catch (e) {
+      toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
+      console.error(e);
+    } finally {
+      setEnviando(false);
+      qc.invalidateQueries({ queryKey: ["pedidos"] });
     }
-    setEnviando(false);
-    qc.invalidateQueries({ queryKey: ["pedidos"] });
-    if (ok) toast.success(`${ok} pedido(s) enviado(s) para ${SETOR_LABEL[destino]}.`);
-    if (duplicados.length) toast.warning(`Já estão em aberto nesse setor: ${duplicados.join(", ")}`);
-    setLote(""); setObs("");
   }
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
       <Painel titulo="Enviar novos pedidos">
+        {sucesso && <p role="status" className="mb-4 border-l-4 border-success bg-muted p-3 text-sm text-foreground">Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.</p>}
         <div className="grid gap-4">
           <div className="grid gap-2">
             <Label>Setor de destino</Label>
@@ -87,7 +107,7 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
           </div>
           <div className="grid gap-2">
             <Label>Números dos pedidos</Label>
-            <Textarea rows={6} className="font-mono" placeholder={"Um por linha (ou cole uma coluna do Excel)\n12345\n12346"} value={lote} onChange={(e) => setLote(e.target.value)} />
+            <Textarea rows={6} className="font-mono" placeholder={"Até 500 por vez — um por linha (ou cole uma coluna do Excel)\n12345\n12346"} value={lote} onChange={(e) => setLote(e.target.value)} />
             <p className="text-xs text-muted-foreground">{numeros.length} pedido(s) identificado(s)</p>
           </div>
           <div className="grid gap-2">
@@ -116,13 +136,32 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
 }
 
 /* ---------------- Conferência ---------------- */
-export function AbaConferencia({ pedidos, email }: { pedidos: Pedido[]; email: string }) {
+export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; email: string; setor: Setor }) {
   const qc = useQueryClient();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [filtro, setFiltro] = useState("");
   const [devolver, setDevolver] = useState<Pedido | null>(null);
   const [motivo, setMotivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const outros = SETORES.filter((s) => s !== setor);
+  const [extraNum, setExtraNum] = useState("");
+  const [extraDe, setExtraDe] = useState<Setor>(outros[0] ?? "COMERCIAL");
+  const [extraObs, setExtraObs] = useState("");
+
+  async function registrarExtra() {
+    const numero = limparNumero(extraNum);
+    if (!numero) return;
+    setOcupado(true);
+    const { error } = await supabase.from("pedidos").insert({
+      numero, setor_origem: setor, setor_destino: extraDe, divergencia: true, criado_por_email: email,
+      observacao: extraObs.trim() || "Pedido físico recebido sem estar na relação",
+    });
+    setOcupado(false);
+    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
+    toast.success(`Pedido ${numero} enviado para ${SETOR_LABEL[extraDe]} confirmar o envio.`);
+    setExtraNum(""); setExtraObs("");
+    qc.invalidateQueries({ queryKey: ["pedidos"] });
+  }
 
   const visiveis = pedidos.filter((p) => p.numero.includes(limparNumero(filtro)));
   const todos = visiveis.length > 0 && visiveis.every((p) => sel.has(p.id));
@@ -136,11 +175,20 @@ export function AbaConferencia({ pedidos, email }: { pedidos: Pedido[]; email: s
   async function confirmar() {
     setOcupado(true);
     const ids = [...sel];
-    const { error } = await supabase.from("pedidos")
-      .update({ status: "confirmado", resolvido_por_email: email, resolvido_em: new Date().toISOString() })
-      .in("id", ids);
+    let feitos = 0;
+    for (const bloco of emBlocos(ids, 100)) {
+      const { error } = await supabase.from("pedidos")
+        .update({ status: "confirmado", resolvido_por_email: email, resolvido_em: new Date().toISOString() })
+        .in("id", bloco);
+      if (error) {
+        setOcupado(false);
+        toast.error(`${feitos} confirmado(s), mas houve uma falha no restante. Tente confirmar de novo.`);
+        qc.invalidateQueries({ queryKey: ["pedidos"] });
+        return;
+      }
+      feitos += bloco.length;
+    }
     setOcupado(false);
-    if (error) { toast.error(error.message); return; }
     toast.success(`${ids.length} pedido(s) confirmado(s).`);
     setSel(new Set());
     qc.invalidateQueries({ queryKey: ["pedidos"] });
@@ -153,13 +201,14 @@ export function AbaConferencia({ pedidos, email }: { pedidos: Pedido[]; email: s
       .update({ status: "devolvido", devolutiva: motivo.trim(), resolvido_por_email: email, resolvido_em: new Date().toISOString() })
       .eq("id", devolver.id);
     setOcupado(false);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
     toast.success(`Pedido ${devolver.numero} devolvido.`);
     setDevolver(null); setMotivo("");
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
 
   return (
+    <div className="grid gap-4">
     <Painel
       titulo="Aguardando recebimento físico"
       acoes={
@@ -184,12 +233,15 @@ export function AbaConferencia({ pedidos, email }: { pedidos: Pedido[]; email: s
               {visiveis.map((p) => (
                 <tr key={p.id} className="align-top">
                   <td className="py-2"><Checkbox checked={sel.has(p.id)} onCheckedChange={() => alternar(p.id)} /></td>
-                  <td className="py-2"><Num v={p.numero} /></td>
-                  <td className="py-2">{SETOR_LABEL[p.setor_origem]}</td>
-                  <td className="py-2 text-xs text-muted-foreground">{formatarData(p.updated_at)}<br />{p.criado_por_email}</td>
+                  <td className="py-2"><Num v={p.numero} />{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
+                  <td className="py-2">{SETOR_LABEL[p.setor_origem]}{p.divergencia && <p className="text-xs text-muted-foreground">recebeu o físico sem relação — vocês enviaram?</p>}</td>
+                  <td className="py-2 text-xs text-muted-foreground">{formatarData(p.updated_at)}<br />{emailParaLogin(p.criado_por_email ?? "")}</td>
                   <td className="max-w-xs py-2 text-muted-foreground">{p.observacao}</td>
                   <td className="py-2 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => setDevolver(p)}><Undo2 className="size-4" /> Devolver</Button>
+                    {!p.divergencia && (
+                      <Button size="sm" variant="ghost" onClick={() => { setDevolver(p); setMotivo("Pedido não veio no físico (faltou)"); }}><PackageX className="size-4" /> Faltou</Button>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => { setDevolver(p); setMotivo(p.divergencia ? "Não enviamos este pedido" : ""); }}><Undo2 className="size-4" /> {p.divergencia ? "Não enviei" : "Devolver"}</Button>
                   </td>
                 </tr>
               ))}
@@ -208,6 +260,21 @@ export function AbaConferencia({ pedidos, email }: { pedidos: Pedido[]; email: s
         </DialogContent>
       </Dialog>
     </Painel>
+    <Painel titulo="Chegou um pedido físico que não está na relação?">
+      <div className="grid gap-3 md:grid-cols-[10rem_12rem_1fr_auto] md:items-end">
+        <div className="grid gap-2"><Label>Nº do pedido</Label><Input className="font-mono" value={extraNum} onChange={(e) => setExtraNum(e.target.value)} /></div>
+        <div className="grid gap-2"><Label>Veio de</Label>
+          <Select value={extraDe} onValueChange={(v) => setExtraDe(v as Setor)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{outros.map((s) => <SelectItem key={s} value={s}>{SETOR_LABEL[s]}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2"><Label>Observação (opcional)</Label><Input value={extraObs} onChange={(e) => setExtraObs(e.target.value)} /></div>
+        <Button onClick={registrarExtra} disabled={!limparNumero(extraNum) || ocupado}><PackagePlus className="size-4" /> Registrar</Button>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">O setor que enviou recebe o pedido na conferência dele. Ao confirmar, fica registrado como enviado e recebido.</p>
+    </Painel>
+    </div>
   );
 }
 
@@ -215,13 +282,25 @@ export function AbaConferencia({ pedidos, email }: { pedidos: Pedido[]; email: s
 export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
   const qc = useQueryClient();
   const [obs, setObs] = useState<Record<string, string>>({});
+  const [num, setNum] = useState<Record<string, string>>({});
+  const [excluir, setExcluir] = useState<Pedido | null>(null);
 
   async function reenviar(p: Pedido) {
+    const numero = limparNumero(num[p.id] ?? "") || p.numero;
     const { error } = await supabase.from("pedidos")
-      .update({ status: "aguardando", observacao: obs[p.id]?.trim() || p.observacao, resolvido_em: null, resolvido_por_email: null })
+      .update({ numero, status: "aguardando", observacao: obs[p.id]?.trim() || p.observacao, resolvido_em: null, resolvido_por_email: null })
       .eq("id", p.id);
-    if (error) { toast.error(error.message); return; }
-    toast.success(`Pedido ${p.numero} reenviado para ${SETOR_LABEL[p.setor_destino]}.`);
+    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
+    toast.success(`Pedido ${numero} reenviado para ${SETOR_LABEL[p.setor_destino]}.`);
+    qc.invalidateQueries({ queryKey: ["pedidos"] });
+  }
+
+  async function confirmarExclusao() {
+    if (!excluir) return;
+    const { error } = await supabase.from("pedidos").update({ excluido_em: new Date().toISOString() }).eq("id", excluir.id);
+    if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
+    toast.success(`Pedido ${excluir.numero} excluído.`);
+    setExcluir(null);
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
 
@@ -232,17 +311,29 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
           {pedidos.map((p) => (
             <li key={p.id} className="rounded-md border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><Num v={p.numero} /> <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {p.resolvido_por_email} · {formatarData(p.resolvido_em)}</span></div>
+                <div><Num v={p.numero} /> <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {emailParaLogin(p.resolvido_por_email ?? "")} · {formatarData(p.resolvido_em)}</span></div>
               </div>
               <p className="mt-2 rounded bg-muted px-3 py-2 text-sm"><span className="font-medium">Motivo:</span> {p.devolutiva}</p>
-              <div className="mt-3 flex gap-2">
+              <div className="mt-3 grid gap-2 md:grid-cols-[11rem_1fr_auto_auto]">
+                <Input className="font-mono" placeholder={`Nº correto (${p.numero})`} value={num[p.id] ?? ""} onChange={(e) => setNum({ ...num, [p.id]: e.target.value })} />
                 <Input placeholder="Nova observação (opcional)" value={obs[p.id] ?? ""} onChange={(e) => setObs({ ...obs, [p.id]: e.target.value })} />
-                <Button onClick={() => reenviar(p)}><RotateCcw className="size-4" /> Reenviar</Button>
+                <Button onClick={() => reenviar(p)}><RotateCcw className="size-4" /> {limparNumero(num[p.id] ?? "") && limparNumero(num[p.id] ?? "") !== p.numero ? "Alterar e reenviar" : "Reenviar"}</Button>
+                <Button variant="outline" onClick={() => setExcluir(p)}><Trash2 className="size-4" /> Excluir</Button>
               </div>
             </li>
           ))}
         </ul>
       )}
+      <Dialog open={!!excluir} onOpenChange={(o) => !o && setExcluir(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Excluir pedido {excluir?.numero}?</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">Ele sai das listas, mas continua no histórico da busca.</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setExcluir(null)}>Cancelar</Button>
+            <Button variant="destructive" onClick={confirmarExclusao}>Excluir</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Painel>
   );
 }
@@ -261,7 +352,7 @@ export function AbaBusca() {
     setCarregando(true);
     const { data, error } = await supabase.from("pedido_eventos").select("*").eq("numero", n).order("created_at", { ascending: false });
     setCarregando(false);
-    if (error) { toast.error(error.message); return; }
+    if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
     setEventos(data ?? []);
     setBuscado(n);
   }
@@ -280,7 +371,7 @@ export function AbaBusca() {
                 <span className="absolute -left-[27px] top-1 size-3 rounded-full bg-accent" />
                 <p className="text-sm font-medium">{ev.acao}</p>
                 {ev.detalhe && <p className="text-sm text-muted-foreground">{ev.detalhe}</p>}
-                <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {ev.usuario_email}{ev.setor ? ` (${SETOR_LABEL[ev.setor]})` : ""}</p>
+                <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {emailParaLogin(ev.usuario_email ?? "")}{ev.setor ? ` (${SETOR_LABEL[ev.setor]})` : ""}</p>
               </li>
             ))}
           </ol>
@@ -328,7 +419,7 @@ export function AbaRegistros({ pedidos, setor }: { pedidos: Pedido[]; setor: Set
               <tr><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Status</th><th className="pb-2">Atualizado</th><th className="pb-2">Detalhe</th></tr>
             </thead>
             <tbody className="divide-y">
-              {visiveis.slice(0, 500).map((p) => (
+              {[...visiveis].reverse().slice(0, 500).map((p) => (
                 <tr key={p.id} className="align-top">
                   <td className="py-2"><Num v={p.numero} /></td>
                   <td className="py-2">{SETOR_LABEL[p.setor_origem]} → {SETOR_LABEL[p.setor_destino]}</td>

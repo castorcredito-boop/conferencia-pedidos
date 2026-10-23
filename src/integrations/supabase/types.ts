@@ -19,16 +19,19 @@ export type Database = {
           created_at: string
           email: string
           setor: Database["public"]["Enums"]["setor"]
+          trocar_senha: boolean
         }
         Insert: {
           created_at?: string
           email: string
           setor: Database["public"]["Enums"]["setor"]
+          trocar_senha?: boolean
         }
         Update: {
           created_at?: string
           email?: string
           setor?: Database["public"]["Enums"]["setor"]
+          trocar_senha?: boolean
         }
         Relationships: []
       }
@@ -94,11 +97,14 @@ export type Database = {
           criado_por: string
           criado_por_email: string | null
           devolutiva: string | null
+          divergencia: boolean
+          excluido_em: string | null
           id: string
           numero: string
           observacao: string | null
           resolvido_em: string | null
           resolvido_por_email: string | null
+          seq: number
           setor_destino: Database["public"]["Enums"]["setor"]
           setor_origem: Database["public"]["Enums"]["setor"]
           status: Database["public"]["Enums"]["status_pedido"]
@@ -109,11 +115,14 @@ export type Database = {
           criado_por?: string
           criado_por_email?: string | null
           devolutiva?: string | null
+          divergencia?: boolean
+          excluido_em?: string | null
           id?: string
           numero: string
           observacao?: string | null
           resolvido_em?: string | null
           resolvido_por_email?: string | null
+          seq?: never
           setor_destino: Database["public"]["Enums"]["setor"]
           setor_origem: Database["public"]["Enums"]["setor"]
           status?: Database["public"]["Enums"]["status_pedido"]
@@ -124,11 +133,14 @@ export type Database = {
           criado_por?: string
           criado_por_email?: string | null
           devolutiva?: string | null
+          divergencia?: boolean
+          excluido_em?: string | null
           id?: string
           numero?: string
           observacao?: string | null
           resolvido_em?: string | null
           resolvido_por_email?: string | null
+          seq?: never
           setor_destino?: Database["public"]["Enums"]["setor"]
           setor_origem?: Database["public"]["Enums"]["setor"]
           status?: Database["public"]["Enums"]["status_pedido"]
@@ -167,6 +179,8 @@ export type Database = {
     Functions: {
       meu_email: { Args: never; Returns: string }
       meu_setor: { Args: never; Returns: Database["public"]["Enums"]["setor"] }
+      preciso_trocar_senha: { Args: never; Returns: boolean }
+      senha_trocada: { Args: never; Returns: undefined }
       sou_admin: { Args: never; Returns: boolean }
     }
     Enums: {
