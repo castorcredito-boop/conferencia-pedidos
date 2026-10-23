@@ -30,22 +30,23 @@ export function Sistema({ session }: { session: Session }) {
     refetchInterval: 10000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      // Busca em páginas de 1000 (limite do servidor por consulta). Confirmados: só últimos 60 dias.
-      const desde = new Date(Date.now() - 60 * 864e5).toISOString();
-      const todos: Pedido[] = [];
-      for (let de = 0; true; de += 1000) {
-        const { data, error } = await supabase
-          .from("pedidos")
-          .select("*")
-          .is("excluido_em", null)
-          .or(`status.neq.confirmado,updated_at.gte.${desde}`)
-          .order("seq", { ascending: true })
-          .range(de, de + 999);
-        if (error) throw error;
-        todos.push(...(data as Pedido[]));
-        if (data.length < 1000) break;
-      }
-      return todos;
+     // DEPOIS (novo):
+      // Início do dia de ontem (00:00) no fuso local: traz hoje e ontem
+      const ontem = new Date();
+      ontem.setDate(ontem.getDate() - 1);
+      ontem.setHours(0, 0, 0, 0);
+      const desde = ontem.toISOString();
+
+      // Busca tudo que está em andamento + confirmados de hoje e ontem
+      const { data, error } = await supabase
+        .from("pedidos")
+        .select("*")
+        .is("excluido_em", null)
+        .or(`status.neq.confirmado,and(status.eq.confirmado,updated_at.gte.${desde})`)
+        .order("seq", { ascending: true });
+
+      if (error) throw error;
+      return (data as Pedido[]) ?? [];
     },
   });
 
