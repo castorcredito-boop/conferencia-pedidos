@@ -12,8 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  SETORES, SETOR_LABEL, STATUS_LABEL, exportarCsv, formatarData, limparNumero, parseLote, estaNoFiltroPrazo,
-  type Evento, type Pedido, type Setor, type StatusPedido, type FiltroPrazoFinanceiro,
+  SETORES, SETOR_LABEL, STATUS_LABEL, EMPRESAS, empresaLabel, exportarCsv, formatarData, limparNumero, parseLote, estaNoFiltroPrazo,
+  type Evento, type Pedido, type Setor, type StatusPedido, type FiltroPrazoFinanceiro, type EmpresaCodigo,
 } from "@/lib/pedidos";
 import { emBlocos, LIMITE_LOTE, emailParaLogin } from "@/lib/login";
 
@@ -48,6 +48,7 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
   const qc = useQueryClient();
   const destinos = SETORES.filter((s) => s !== setor);
   const [destino, setDestino] = useState<Setor>(destinos[0] ?? "COMERCIAL");
+  const [empresaCodigo, setEmpresaCodigo] = useState<EmpresaCodigo | "">("");
   const [lote, setLote] = useState("");
   const [obs, setObs] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -55,32 +56,40 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
   const numeros = parseLote(lote);
 
   async function enviar() {
+    if (!empresaCodigo) { toast.error("Selecione a empresa dos pedidos antes de enviar."); return; }
     if (!numeros.length) return;
     if (numeros.length > LIMITE_LOTE) { toast.error(`Envie no máximo ${LIMITE_LOTE} pedidos por vez. Você colou ${numeros.length}.`); return; }
     setSucesso(false);
     setEnviando(true);
     try {
       // Descobre quais já estão em aberto nesse setor (em blocos, para não estourar o tamanho da consulta)
-      const abertos = new Set<string>();
+      const abertosEmpresa = new Set<string>();
+      const antigosSemEmpresa = new Set<string>();
       for (const bloco of emBlocos(numeros, 150)) {
-        const { data, error } = await supabase.from("pedidos").select("numero")
-          .eq("setor_destino", destino).neq("status", "confirmado").is("excluido_em", null).in("numero", bloco);
+        const { data, error } = await supabase.from("pedidos").select("numero,empresa_codigo")
+          .eq("setor_destino", destino).neq("status", "confirmado").is("excluido_em", null)
+          .or(`empresa_codigo.eq.${empresaCodigo},empresa_codigo.is.null`).in("numero", bloco);
         if (error) throw error;
-        data.forEach((d) => abertos.add(d.numero));
+        data.forEach((d) => {
+          if (d.empresa_codigo === null) antigosSemEmpresa.add(d.numero);
+          else if (d.empresa_codigo === empresaCodigo) abertosEmpresa.add(d.numero);
+        });
       }
-      const novos = numeros.filter((n) => !abertos.has(n));
+      const bloqueados = new Set([...abertosEmpresa, ...antigosSemEmpresa]);
+      const novos = numeros.filter((n) => !bloqueados.has(n));
       let ok = 0;
       // Insere em blocos, na ordem digitada (a coluna seq guarda essa ordem)
       for (const bloco of emBlocos(novos, 100)) {
         const { error } = await supabase.from("pedidos").insert(bloco.map((numero) => ({
-          numero, setor_origem: setor, setor_destino: destino, observacao: obs.trim() || null, criado_por_email: email,
+          numero, empresa_codigo: empresaCodigo, setor_origem: setor, setor_destino: destino, observacao: obs.trim() || null, criado_por_email: email,
         })));
         if (error) throw error;
         ok += bloco.length;
       }
       if (ok) setSucesso(true);
       if (ok) toast.success("Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.", { duration: 10000 });
-      if (abertos.size) toast.warning(`Já estavam em aberto nesse setor (não reenviados): ${[...abertos].join(", ")}`, { duration: 10000 });
+      if (abertosEmpresa.size) toast.warning(`Já estavam em aberto para ${empresaLabel(empresaCodigo)} nesse setor: ${[...abertosEmpresa].join(", ")}`, { duration: 10000 });
+      if (antigosSemEmpresa.size) toast.warning(`Há pedidos antigos sem empresa informada. Não foram reenviados para evitar duplicidade: ${[...antigosSemEmpresa].join(", ")}. Identifique esses registros antes de tentar novamente.`, { duration: 12000 });
       setLote(""); setObs("");
     } catch (e) {
       toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
@@ -96,6 +105,13 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
       <Painel titulo="Enviar novos pedidos">
         {sucesso && <p role="status" className="mb-4 border-l-4 border-success bg-muted p-3 text-sm text-foreground">Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.</p>}
         <div className="grid gap-4">
+          <div className="grid gap-2">
+            <Label>Empresa dos pedidos</Label>
+            <Select value={empresaCodigo} onValueChange={(v) => setEmpresaCodigo(v as EmpresaCodigo)}>
+              <SelectTrigger><SelectValue placeholder="Selecione a empresa" /></SelectTrigger>
+              <SelectContent>{EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
           <div className="grid gap-2">
             <Label>Setor de destino</Label>
             <Select value={destino} onValueChange={(v) => setDestino(v as Setor)}>
@@ -114,7 +130,7 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
             <Label>Observação (opcional)</Label>
             <Input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Vale para todos os pedidos do lote" />
           </div>
-          <Button onClick={enviar} disabled={!numeros.length || enviando}>
+          <Button onClick={enviar} disabled={!empresaCodigo || !numeros.length || enviando}>
             <Send className="size-4" /> {enviando ? "Enviando..." : `Enviar ${numeros.length || ""} pedido(s)`}
           </Button>
         </div>
@@ -124,7 +140,7 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
           <ul className="divide-y">
             {pendentes.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <div><Num v={p.numero} /> <span className="text-muted-foreground">→ {SETOR_LABEL[p.setor_destino]}</span></div>
+                <div><span className="mr-2 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</span><Num v={p.numero} /> <span className="text-muted-foreground">→ {SETOR_LABEL[p.setor_destino]}</span></div>
                 <span className="text-xs text-muted-foreground">{formatarData(p.updated_at)}</span>
               </li>
             ))}
