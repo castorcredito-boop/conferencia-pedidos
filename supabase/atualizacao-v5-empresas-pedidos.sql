@@ -104,7 +104,7 @@ BEGIN
   IF NOT (
     old.empresa_codigo IS NULL
     AND new.empresa_codigo IS NOT NULL
-    AND public.sou_admin()
+    AND current_setting('app.classificar_empresa_pedido', true) = 'on'
   ) THEN
     new.empresa_codigo := old.empresa_codigo;
   END IF;
@@ -199,6 +199,9 @@ BEGIN
   IF p_empresa_codigo IS NULL OR p_empresa_codigo NOT IN ('09', '10', '20', '30') THEN
     RAISE EXCEPTION 'Código de empresa inválido';
   END IF;
+
+  -- Autoriza somente esta transação administrativa a preencher a empresa nula.
+  PERFORM set_config('app.classificar_empresa_pedido', 'on', true);
 
   UPDATE public.pedidos
   SET empresa_codigo = p_empresa_codigo
