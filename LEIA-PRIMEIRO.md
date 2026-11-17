@@ -99,6 +99,9 @@ Os antigos e-mails não viram nomes de login automaticamente: crie nomes novos n
 - Aviso solicitado permanece na tela após sucesso: “Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.”
 - Lista na ordem digitada, atualização após operações, atualização ao vivo e verificação a cada 10 segundos. Internet/tamanho da fila ainda afetam o tempo; não é garantia de instantaneidade.
 - Ícone de papel na aba.
+- Financeiro: a aba de pedidos parados mostra recebimentos físicos confirmados ainda não encaminhados, com filtros acumulados Dentro dos 3, 5, 8 e 10 DIAS e Acima de 10 dias, contados a partir da confirmação.
+- Busca: além do número do pedido, permite consultar envios ou recebimentos por um único dia específico, sem intervalo de datas.
+- Setor Estofados: disponível como quarto setor, após aplicar a migração `supabase/atualizacao-v3-estofados.sql` no banco existente.
 - Bad Request significa recusa do servidor: a imagem sozinha não identifica a causa exata. Consultas grandes foram divididas e mensagens de erro orientam o usuário. Falhas de conexão/permissão/configuração ainda podem ocorrer.
 
 ## 8. Validação e limites
