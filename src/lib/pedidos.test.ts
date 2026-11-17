@@ -13,7 +13,7 @@ describe("números de pedido", () => {
 import { loginParaEmail, emBlocos, SENHA_INICIAL, LIMITE_LOTE } from "./login";
 describe("login e lotes", () => {
   it("login vira e-mail interno", () => { expect(loginParaEmail("Joao.Silva")).toBe("joao.silva@castor.local"); });
-  it("senha de primeiro acesso é 12345", () => { expect(SENHA_INICIAL).toBe("12345"); });
+  it("senha de primeiro acesso é 123456", () => { expect(SENHA_INICIAL).toBe("123456"); });
   it("limite de 500 por envio", () => { expect(LIMITE_LOTE).toBe(500); });
   it("blocos mantêm a ordem", () => { expect(emBlocos([1,2,3,4,5], 2)).toEqual([[1,2],[3,4],[5]]); });
 });
