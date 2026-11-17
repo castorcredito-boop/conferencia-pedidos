@@ -393,6 +393,7 @@ export function AbaClassificarEmpresas({ pedidos }: { pedidos: Pedido[] }) {
       return nova;
     });
     qc.invalidateQueries({ queryKey: ["pedidos"] });
+    qc.invalidateQueries({ queryKey: ["pedidos-antigos-sem-empresa"] });
   }
 
   return (
