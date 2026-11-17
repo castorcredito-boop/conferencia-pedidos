@@ -352,7 +352,7 @@ export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
       <div className="mb-4 flex flex-wrap gap-2">
         {[3, 5, 8, 10].map((dias) => <Button key={dias} size="sm" variant={limiteDias === dias ? "default" : "outline"} onClick={() => setLimiteDias(dias)}>Acima de {dias} dias</Button>)}
       </div>
-      {visiveis.length === 0 ? <Vazio texto={\`Nenhum pedido acima de \${limiteDias} dias sem novo envio.\`} /> : (
+      {visiveis.length === 0 ? <Vazio texto={`Nenhum pedido acima de ${limiteDias} dias sem novo envio.`} /> : (
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground"><tr><th className="pb-2">Pedido</th><th className="pb-2">Recebido de</th><th className="pb-2">Confirmado em</th><th className="pb-2">Tempo parado</th></tr></thead>
           <tbody className="divide-y">{visiveis.map(({ pedido, dias }) => <tr key={pedido.id}><td className="py-3"><Num v={pedido.numero} /></td><td className="py-3">{SETOR_LABEL[pedido.setor_origem]}</td><td className="py-3 text-muted-foreground">{formatarData(pedido.resolvido_em)}</td><td className="py-3 font-semibold">{dias} dias</td></tr>)}</tbody>
@@ -377,12 +377,12 @@ export function AbaBusca() {
       if (modo === "numero") {
         const n = limparNumero(termo); if (!n) return;
         const { data, error } = await supabase.from("pedido_eventos").select("*").eq("numero", n).order("created_at", { ascending: false });
-        if (error) throw error; setEventos(data ?? []); setBuscado(\`Pedido \${n}\`); return;
+        if (error) throw error; setEventos(data ?? []); setBuscado(`Pedido ${n}`); return;
       }
       if (!dataInicial && !dataFinal) { toast.error("Informe pelo menos uma data para realizar a busca."); return; }
       let inicio: string | null = null; let fim: string | null = null;
-      if (dataInicial) inicio = new Date(\`\${dataInicial}T00:00:00\`).toISOString();
-      if (dataFinal) { const diaSeguinte = new Date(\`\${dataFinal}T00:00:00\`); diaSeguinte.setDate(diaSeguinte.getDate() + 1); fim = diaSeguinte.toISOString(); }
+      if (dataInicial) inicio = new Date(`${dataInicial}T00:00:00`).toISOString();
+      if (dataFinal) { const diaSeguinte = new Date(`${dataFinal}T00:00:00`); diaSeguinte.setDate(diaSeguinte.getDate() + 1); fim = diaSeguinte.toISOString(); }
       const encontrados: Evento[] = [];
       for (let pagina = 0; ; pagina++) {
         let consulta = supabase.from("pedido_eventos").select("*").order("created_at", { ascending: false }).range(pagina * 1000, pagina * 1000 + 999);
@@ -395,7 +395,7 @@ export function AbaBusca() {
         ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para")
         : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado"));
       setEventos(filtrados);
-      setBuscado(\`\${modo === "envio" ? "Envios" : "Recebimentos"} entre \${dataInicial || "início do histórico"} e \${dataFinal || "hoje"}\`);
+      setBuscado(`${modo === "envio" ? "Envios" : "Recebimentos"} entre ${dataInicial || "início do histórico"} e ${dataFinal || "hoje"}`);
     } catch (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e tente novamente."); console.error(error); }
     finally { setCarregando(false); }
   }
@@ -420,7 +420,7 @@ export function AbaBusca() {
           <ol className="mt-4 border-l-2 border-border pl-5">{eventos.map((ev) => <li key={ev.id} className="relative pb-5">
             <span className="absolute -left-[27px] top-1 size-3 rounded-full bg-accent" /><p className="text-sm font-medium">{ev.acao} · Pedido {ev.numero}</p>
             {ev.detalhe && <p className="text-sm text-muted-foreground">{ev.detalhe}</p>}
-            <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {emailParaLogin(ev.usuario_email ?? "")}{ev.setor ? \` (\${SETOR_LABEL[ev.setor]})\` : ""}</p>
+            <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {emailParaLogin(ev.usuario_email ?? "")}{ev.setor ? ` (${SETOR_LABEL[ev.setor]})` : ""}</p>
           </li>)}</ol>
         )}
       </>}
