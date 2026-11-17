@@ -516,7 +516,7 @@ export function AbaBusca() {
   const [termo, setTermo] = useState("");
   const [dataDia, setDataDia] = useState("");
   const [empresaFiltro, setEmpresaFiltro] = useState<"todas" | EmpresaCodigo | "sem_empresa">("todas");
-  const [buscado, setBuscado = useState<string | null>(null);
+  const [buscado, setBuscado] = useState<string | null>(null);
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [carregando, setCarregando] = useState(false);
 
