@@ -17,10 +17,10 @@ export const SETOR_LABEL: Record<Setor, string> = {
 export type EmpresaCodigo = "09" | "10" | "20" | "30";
 
 export const EMPRESAS: { codigo: EmpresaCodigo; nome: string }[] = [
-  { codigo: "10", nome: "Ourinhos" },
-  { codigo: "30", nome: "Minas" },
-  { codigo: "20", nome: "Sul" },
   { codigo: "09", nome: "Nordeste" },
+  { codigo: "10", nome: "Ourinhos" },
+  { codigo: "20", nome: "Sul" },
+  { codigo: "30", nome: "Minas" },
 ];
 
 export const EMPRESA_LABEL: Record<EmpresaCodigo, string> = {
