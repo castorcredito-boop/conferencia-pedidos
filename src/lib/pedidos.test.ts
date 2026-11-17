@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limparNumero, parseLote, estaNoFiltroPrazo } from "./pedidos";
+import { limparNumero, parseLote, estaNoFiltroPrazo, chavePedido, empresaLabel } from "./pedidos";
 
 describe("números de pedido", () => {
   it("remove espaços e .0 final como na planilha", () => {
@@ -39,5 +39,24 @@ describe("faixas de prazo do Financeiro", () => {
 
   it("não inclui pedido sem data de confirmação", () => {
     expect(estaNoFiltroPrazo(null, 3, agora)).toBe(false);
+  });
+});
+
+
+describe("identificação de pedidos por empresa", () => {
+  it("preserva o zero à esquerda e identifica corretamente as quatro empresas", () => {
+    expect(empresaLabel("09")).toBe("Nordeste (09)");
+    expect(empresaLabel("10")).toBe("Ourinhos (10)");
+    expect(empresaLabel("20")).toBe("Sul (20)");
+    expect(empresaLabel("30")).toBe("Minas (30)");
+  });
+
+  it("não confunde o mesmo número entre empresas diferentes", () => {
+    expect(chavePedido("10", "12345")).not.toBe(chavePedido("30", "12345"));
+    expect(chavePedido("20", "12345")).not.toBe(chavePedido("09", "12345"));
+  });
+
+  it("mantém distinguíveis os registros antigos sem empresa informada", () => {
+    expect(chavePedido(null, "12345")).not.toBe(chavePedido("10", "12345"));
   });
 });
