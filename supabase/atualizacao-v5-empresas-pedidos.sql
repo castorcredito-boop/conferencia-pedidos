@@ -98,7 +98,16 @@ BEGIN
   new.setor_destino := old.setor_destino;
   new.criado_por := old.criado_por;
   new.divergencia := old.divergencia;
-  new.empresa_codigo := old.empresa_codigo;
+
+  -- A empresa é imutável para usuários comuns.
+  -- Somente a rotina administrativa classifica pedidos legados sem empresa.
+  IF NOT (
+    old.empresa_codigo IS NULL
+    AND new.empresa_codigo IS NOT NULL
+    AND public.sou_admin()
+  ) THEN
+    new.empresa_codigo := old.empresa_codigo;
+  END IF;
 
   RETURN new;
 END;
@@ -130,6 +139,13 @@ BEGIN
   ELSIF new.excluido_em IS NOT NULL AND old.excluido_em IS NULL THEN
     v_acao := 'Pedido excluído pelo ' || new.setor_origem;
     v_det := NULL;
+  ELSIF new.empresa_codigo IS DISTINCT FROM old.empresa_codigo
+     AND new.status IS NOT DISTINCT FROM old.status
+     AND new.observacao IS NOT DISTINCT FROM old.observacao
+     AND new.numero IS NOT DISTINCT FROM old.numero
+     AND new.excluido_em IS NOT DISTINCT FROM old.excluido_em THEN
+    v_acao := 'Empresa do pedido identificada como ' || new.empresa_codigo;
+    v_det := 'Classificação administrativa de registro legado';
   ELSIF new.status IS DISTINCT FROM old.status
      OR new.observacao IS DISTINCT FROM old.observacao
      OR new.numero IS DISTINCT FROM old.numero THEN
@@ -163,6 +179,48 @@ BEGIN
   RETURN new;
 END;
 $$;
+
+-- Rotina segura para classificar pedidos antigos ainda sem empresa.
+-- Apenas administrador pode executar; a alteração é feita uma única vez por pedido.
+CREATE OR REPLACE FUNCTION public.classificar_empresa_pedido(
+  p_pedido_id uuid,
+  p_empresa_codigo text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $
+BEGIN
+  IF NOT public.sou_admin() THEN
+    RAISE EXCEPTION 'Apenas o administrador pode classificar pedidos antigos';
+  END IF;
+
+  IF p_empresa_codigo NOT IN ('09', '10', '20', '30') THEN
+    RAISE EXCEPTION 'Código de empresa inválido';
+  END IF;
+
+  UPDATE public.pedidos
+  SET empresa_codigo = p_empresa_codigo
+  WHERE id = p_pedido_id
+    AND empresa_codigo IS NULL
+    AND status <> 'confirmado'
+    AND excluido_em IS NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pedido não encontrado, já classificado ou não está mais em aberto';
+  END IF;
+
+  -- Associa os eventos antigos ao mesmo pedido/empresa.
+  UPDATE public.pedido_eventos
+  SET empresa_codigo = p_empresa_codigo
+  WHERE pedido_id = p_pedido_id
+    AND empresa_codigo IS NULL;
+END;
+$;
+
+REVOKE ALL ON FUNCTION public.classificar_empresa_pedido(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.classificar_empresa_pedido(uuid, text) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 
