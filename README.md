@@ -118,13 +118,14 @@ Para instalar em um projeto Supabase vazio, aplique os scripts na ordem necessá
 2. `supabase/atualizacao-v2.sql`: adiciona campos e regras da versão atual do fluxo de pedidos, incluindo exclusão lógica, divergências, ordenação e troca de senha.
 3. `supabase/atualizacao-v3-estofados.sql`: adiciona o setor Estofados ao tipo de setor.
 4. `supabase/atualizacao-v4-permissoes-pedidos.sql`: restringe quem pode alterar pedidos, mantendo a consulta entre setores.
-5. `supabase/atualizacao-v5-empresas-pedidos.sql`: adiciona a empresa aos pedidos e eventos, altera a chave de duplicidade e habilita a classificação de registros antigos.
+5. `supabase/atualizacao-v5a-empresas-colunas.sql`: fase A, adiciona as colunas de empresa sem interromper o sistema atual.
+6. `supabase/atualizacao-v5b-empresas-regras.sql`: fase B, ativa a chave de duplicidade por empresa, as regras RLS, os gatilhos e a classificação dos registros antigos. Execute somente depois de publicar o código novo no Cloudflare.
 
 ### Banco já existente
 
 Não execute novamente `schema.sql` em um banco que já contém as tabelas. Aplique somente as migrações que ainda não foram executadas, após conferir o estado do banco e fazer backup.
 
-No banco de produção deste projeto, as migrações v3 (Estofados) e v4 (permissões) já foram executadas e conferidas. A v5 adiciona a identificação empresarial e precisa ser aplicada para habilitar o novo fluxo.
+No banco de produção deste projeto, as migrações v3 (Estofados) e v4 (permissões) já foram executadas e conferidas. Para as empresas, execute a fase A antes de publicar o código; depois de o Cloudflare mostrar a versão nova como Ready, execute a fase B. Faça essa troca em uma janela de manutenção e peça à equipe para não movimentar pedidos entre a publicação do código e a conclusão da fase B.
 
 O SQL armazenado no GitHub **não é executado automaticamente** quando o código é publicado.
 
