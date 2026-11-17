@@ -5,12 +5,13 @@ export type StatusPedido = Database["public"]["Enums"]["status_pedido"];
 export type Pedido = Database["public"]["Tables"]["pedidos"]["Row"];
 export type Evento = Database["public"]["Tables"]["pedido_eventos"]["Row"];
 
-export const SETORES: Setor[] = ["FINANCEIRO", "COMERCIAL", "LOGISTICA"];
+export const SETORES: Setor[] = ["FINANCEIRO", "COMERCIAL", "LOGISTICA", "ESTOFADOS"];
 
 export const SETOR_LABEL: Record<Setor, string> = {
   FINANCEIRO: "Financeiro",
   COMERCIAL: "Comercial",
   LOGISTICA: "Logística",
+  ESTOFADOS: "Estofados",
 };
 
 export const STATUS_LABEL: Record<StatusPedido, string> = {
