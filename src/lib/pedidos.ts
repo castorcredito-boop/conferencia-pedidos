@@ -34,6 +34,22 @@ export function parseLote(texto: string): string[] {
   return [...new Set(nums)];
 }
 
+
+export type FiltroPrazoFinanceiro = 3 | 5 | 8 | 10 | "acima10";
+
+/** Confere a idade de um recebimento em relação ao limite escolhido (dias corridos de 24 horas). */
+export function estaNoFiltroPrazo(
+  recebidoEm: string | null,
+  filtro: FiltroPrazoFinanceiro,
+  agora = Date.now(),
+): boolean {
+  if (!recebidoEm) return false;
+  const idadeMs = Math.max(0, agora - new Date(recebidoEm).getTime());
+  const dezDiasMs = 10 * 24 * 60 * 60 * 1000;
+  if (filtro === "acima10") return idadeMs > dezDiasMs;
+  return idadeMs <= filtro * 24 * 60 * 60 * 1000;
+}
+
 export function formatarData(iso: string | null): string {
   if (!iso) return "";
   return new Date(iso).toLocaleString("pt-BR", {
