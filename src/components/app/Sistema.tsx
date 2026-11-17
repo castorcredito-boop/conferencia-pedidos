@@ -147,7 +147,7 @@ export function Sistema({ session }: { session: Session }) {
         </header>
         <main className="mx-auto max-w-4xl grid gap-4 px-4 py-6">
           <AbaAcessos />
-          <AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} />
+          {(pedidosAntigosSemEmpresa.data ?? []).length > 0 && <AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} />}
         </main>
       </div>
     );
@@ -211,7 +211,7 @@ export function Sistema({ session }: { session: Session }) {
             <TabsTrigger value="busca">Buscar pedido</TabsTrigger>
             <TabsTrigger value="registros">Registros</TabsTrigger>
             {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro">Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
-            {admin && <TabsTrigger value="empresas-antigas">Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
+            {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsTrigger value="empresas-antigas">Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
             {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
           </TabsList>
           <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
@@ -220,7 +220,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="busca"><AbaBusca /></TabsContent>
           <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
           {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} /></TabsContent>}
-          {admin && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
+          {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
           {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
         </Tabs>
       </main>
