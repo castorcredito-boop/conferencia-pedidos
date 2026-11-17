@@ -64,9 +64,17 @@ O aplicativo também controla o acesso por dia no navegador: após a mudança do
 
 ## 3. Funcionalidades
 
+### Empresas e identificação de pedidos
+
+Cada lote enviado exige a seleção da empresa dos pedidos. O cadastro oficial é: **Nordeste (09), Ourinhos (10), Sul (20) e Minas (30)**. O código é texto de dois caracteres, preservando o zero à esquerda do Nordeste, e acompanha o pedido no histórico, na conferência, na devolução, no reenvio, na busca e na exportação.
+
+A identidade do pedido é **empresa + número**. A prevenção de duplicidade considera empresa, número e setor de destino; assim, o mesmo número pode existir simultaneamente em empresas diferentes, sem duplicar o mesmo pedido ativo dentro da mesma empresa e destino.
+
+Pedidos criados antes dessa atualização permanecem com empresa não informada, pois o sistema não presume a empresa com base no número. A aba administrativa **Empresas antigas** permite classificar os pedidos antigos ainda em aberto; ao classificar, os eventos anteriores daquele pedido recebem a mesma empresa. Registros antigos já concluídos podem continuar aparecendo como “Empresa não informada” no histórico.
+
 ### Envio e conferência
 
-- Um setor seleciona o destino e envia números de pedidos individualmente ou em lote.
+- Um setor seleciona a empresa dos pedidos, o destino e envia números individualmente ou em lote.
 - O limite é de **500 pedidos por envio**.
 - O sistema remove espaços e o sufixo `.0` dos números colados e elimina duplicados no próprio lote.
 - Pedidos que já estejam abertos no setor de destino não são enviados novamente.
@@ -96,7 +104,7 @@ O sistema usa Supabase Realtime para invalidar as consultas quando há alteraç�
 
 As principais tabelas são:
 
-- `pedidos`: pedidos, setores de origem/destino, status e datas.
+- `pedidos`: pedidos, empresa, número, setores de origem/destino, status e datas.
 - `pedido_eventos`: histórico de movimentações.
 - `acessos`: login/e-mail e setor autorizado.
 - `administradores`: contas com permissão administrativa.
@@ -110,12 +118,13 @@ Para instalar em um projeto Supabase vazio, aplique os scripts na ordem necessá
 2. `supabase/atualizacao-v2.sql`: adiciona campos e regras da versão atual do fluxo de pedidos, incluindo exclusão lógica, divergências, ordenação e troca de senha.
 3. `supabase/atualizacao-v3-estofados.sql`: adiciona o setor Estofados ao tipo de setor.
 4. `supabase/atualizacao-v4-permissoes-pedidos.sql`: restringe quem pode alterar pedidos, mantendo a consulta entre setores.
+5. `supabase/atualizacao-v5-empresas-pedidos.sql`: adiciona a empresa aos pedidos e eventos, altera a chave de duplicidade e habilita a classificação de registros antigos.
 
 ### Banco já existente
 
 Não execute novamente `schema.sql` em um banco que já contém as tabelas. Aplique somente as migrações que ainda não foram executadas, após conferir o estado do banco e fazer backup.
 
-No banco de produção deste projeto, a migração `atualizacao-v3-estofados.sql` já foi executada e conferida: o tipo `public.setor` retorna Financeiro, Comercial, Logística e Estofados.
+No banco de produção deste projeto, as migrações v3 (Estofados) e v4 (permissões) já foram executadas e conferidas. A v5 adiciona a identificação empresarial e precisa ser aplicada para habilitar o novo fluxo.
 
 O SQL armazenado no GitHub **não é executado automaticamente** quando o código é publicado.
 
