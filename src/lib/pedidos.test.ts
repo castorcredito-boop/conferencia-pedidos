@@ -17,3 +17,27 @@ describe("login e lotes", () => {
   it("limite de 500 por envio", () => { expect(LIMITE_LOTE).toBe(500); });
   it("blocos mantêm a ordem", () => { expect(emBlocos([1,2,3,4,5], 2)).toEqual([[1,2],[3,4],[5]]); });
 });
+
+import { estaNoFiltroPrazo } from "./pedidos";
+
+describe("faixas de prazo do Financeiro", () => {
+  const agora = new Date("2026-11-17T12:00:00Z").getTime();
+  const data = (dias: number) => new Date(agora - dias * 24 * 60 * 60 * 1000).toISOString();
+
+  it("mostra recebimentos até o limite inclusivo de cada faixa", () => {
+    expect(estaNoFiltroPrazo(data(3), 3, agora)).toBe(true);
+    expect(estaNoFiltroPrazo(data(4), 3, agora)).toBe(false);
+    expect(estaNoFiltroPrazo(data(5), 5, agora)).toBe(true);
+    expect(estaNoFiltroPrazo(data(8), 8, agora)).toBe(true);
+    expect(estaNoFiltroPrazo(data(10), 10, agora)).toBe(true);
+  });
+
+  it("mostra somente recebimentos com mais de dez dias na última faixa", () => {
+    expect(estaNoFiltroPrazo(data(10), "acima10", agora)).toBe(false);
+    expect(estaNoFiltroPrazo(data(11), "acima10", agora)).toBe(true);
+  });
+
+  it("não inclui pedido sem data de confirmação", () => {
+    expect(estaNoFiltroPrazo(null, 3, agora)).toBe(false);
+  });
+});
