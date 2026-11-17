@@ -14,6 +14,33 @@ export const SETOR_LABEL: Record<Setor, string> = {
   ESTOFADOS: "Estofados",
 };
 
+export type EmpresaCodigo = "09" | "10" | "20" | "30";
+
+export const EMPRESAS: { codigo: EmpresaCodigo; nome: string }[] = [
+  { codigo: "10", nome: "Ourinhos" },
+  { codigo: "30", nome: "Minas" },
+  { codigo: "20", nome: "Sul" },
+  { codigo: "09", nome: "Nordeste" },
+];
+
+export const EMPRESA_LABEL: Record<EmpresaCodigo, string> = {
+  "10": "Ourinhos",
+  "30": "Minas",
+  "20": "Sul",
+  "09": "Nordeste",
+};
+
+export function empresaLabel(codigo: string | null | undefined): string {
+  if (!codigo) return "Empresa não informada";
+  const nome = EMPRESA_LABEL[codigo as EmpresaCodigo];
+  return nome ? `${nome} (${codigo})` : `Código desconhecido (${codigo})`;
+}
+
+/** Identifica o mesmo pedido sem confundir números iguais de empresas diferentes. */
+export function chavePedido(codigo: string | null | undefined, numero: string): string {
+  return `${codigo ?? "SEM_EMPRESA"}|${limparNumero(numero)}`;
+}
+
 export const STATUS_LABEL: Record<StatusPedido, string> = {
   aguardando: "Aguardando físico",
   confirmado: "Confirmado",
@@ -62,8 +89,10 @@ export function formatarData(iso: string | null): string {
 }
 
 export function exportarCsv(pedidos: Pedido[], nome: string) {
-  const cab = ["Número", "Origem", "Destino", "Status", "Observação", "Devolutiva", "Enviado por", "Enviado em", "Resolvido por", "Resolvido em"];
+  const cab = ["Empresa", "Código da empresa", "Número", "Origem", "Destino", "Status", "Observação", "Devolutiva", "Enviado por", "Enviado em", "Resolvido por", "Resolvido em"];
   const linhas = pedidos.map((p) => [
+    empresaLabel(p.empresa_codigo),
+    p.empresa_codigo ?? "",
     p.numero,
     SETOR_LABEL[p.setor_origem],
     SETOR_LABEL[p.setor_destino],
