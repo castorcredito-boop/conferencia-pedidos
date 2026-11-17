@@ -252,7 +252,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
               {visiveis.map((p) => (
                 <tr key={p.id} className="align-top">
                   <td className="py-2"><Checkbox disabled={!p.empresa_codigo} checked={sel.has(p.id)} onCheckedChange={() => alternar(p.id)} /></td>
-                  <td className="py-2"><div className="mb-1 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</div><Num v={p.numero} />{!p.empresa_codigo && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge>}{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
+                  <td className="py-2"><div className="mb-1 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</div><Num v={p.numero} />{!p.empresa_codigo && <><Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge><p className="mt-1 text-xs text-muted-foreground">O administrador precisa identificar a empresa antes da conferência.</p></>}{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
                   <td className="py-2">{SETOR_LABEL[p.setor_origem]}{p.divergencia && <p className="text-xs text-muted-foreground">recebeu o físico sem relação — vocês enviaram?</p>}</td>
                   <td className="py-2 text-xs text-muted-foreground">{formatarData(p.updated_at)}<br />{emailParaLogin(p.criado_por_email ?? "")}</td>
                   <td className="max-w-xs py-2 text-muted-foreground">{p.observacao}</td>
@@ -336,14 +336,14 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
           {pedidos.map((p) => (
             <li key={p.id} className="rounded-md border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><span className="mr-2 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</span><Num v={p.numero} /> <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {emailParaLogin(p.resolvido_por_email ?? "")} · {formatarData(p.resolvido_em)}</span></div>
+                <div><span className="mr-2 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</span><Num v={p.numero} /> {!p.empresa_codigo && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge>} <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {emailParaLogin(p.resolvido_por_email ?? "")} · {formatarData(p.resolvido_em)}</span></div>
               </div>
               <p className="mt-2 rounded bg-muted px-3 py-2 text-sm"><span className="font-medium">Motivo:</span> {p.devolutiva}</p>
               <div className="mt-3 grid gap-2 md:grid-cols-[11rem_1fr_auto_auto]">
                 <Input className="font-mono" placeholder={`Nº correto (${p.numero})`} value={num[p.id] ?? ""} onChange={(e) => setNum({ ...num, [p.id]: e.target.value })} />
                 <Input placeholder="Nova observação (opcional)" value={obs[p.id] ?? ""} onChange={(e) => setObs({ ...obs, [p.id]: e.target.value })} />
-                <Button disabled={!p.empresa_codigo} onClick={() => reenviar(p)}><RotateCcw className="size-4" /> {limparNumero(num[p.id] ?? "") && limparNumero(num[p.id] ?? "") !== p.numero ? "Alterar e reenviar" : "Reenviar"}</Button>
-                <Button variant="outline" disabled={!p.empresa_codigo} onClick={() => setExcluir(p)}><Trash2 className="size-4" /> Excluir</Button>
+                <Button disabled={!p.empresa_codigo} title={!p.empresa_codigo ? "Aguardando classificação da empresa pelo administrador" : undefined} onClick={() => reenviar(p)}><RotateCcw className="size-4" /> {limparNumero(num[p.id] ?? "") && limparNumero(num[p.id] ?? "") !== p.numero ? "Alterar e reenviar" : "Reenviar"}</Button>
+                <Button variant="outline" disabled={!p.empresa_codigo} title={!p.empresa_codigo ? "Aguardando classificação da empresa pelo administrador" : undefined} onClick={() => setExcluir(p)}><Trash2 className="size-4" /> Excluir</Button>
               </div>
             </li>
           ))}
