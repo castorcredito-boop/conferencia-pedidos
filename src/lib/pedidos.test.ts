@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limparNumero, parseLote } from "./pedidos";
+import { limparNumero, parseLote, estaNoFiltroPrazo } from "./pedidos";
 
 describe("números de pedido", () => {
   it("remove espaços e .0 final como na planilha", () => {
@@ -18,7 +18,6 @@ describe("login e lotes", () => {
   it("blocos mantêm a ordem", () => { expect(emBlocos([1,2,3,4,5], 2)).toEqual([[1,2],[3,4],[5]]); });
 });
 
-import { estaNoFiltroPrazo } from "./pedidos";
 
 describe("faixas de prazo do Financeiro", () => {
   const agora = new Date("2026-11-17T12:00:00Z").getTime();
@@ -26,6 +25,7 @@ describe("faixas de prazo do Financeiro", () => {
 
   it("mostra recebimentos até o limite inclusivo de cada faixa", () => {
     expect(estaNoFiltroPrazo(data(3), 3, agora)).toBe(true);
+    expect(estaNoFiltroPrazo(data(3.5), 3, agora)).toBe(false);
     expect(estaNoFiltroPrazo(data(4), 3, agora)).toBe(false);
     expect(estaNoFiltroPrazo(data(5), 5, agora)).toBe(true);
     expect(estaNoFiltroPrazo(data(8), 8, agora)).toBe(true);
