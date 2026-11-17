@@ -196,7 +196,7 @@ BEGIN
     RAISE EXCEPTION 'Apenas o administrador pode classificar pedidos antigos';
   END IF;
 
-  IF p_empresa_codigo NOT IN ('09', '10', '20', '30') THEN
+  IF p_empresa_codigo IS NULL OR p_empresa_codigo NOT IN ('09', '10', '20', '30') THEN
     RAISE EXCEPTION 'Código de empresa inválido';
   END IF;
 
