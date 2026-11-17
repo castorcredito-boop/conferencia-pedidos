@@ -73,6 +73,41 @@ WITH CHECK (
   AND empresa_codigo IS NOT NULL
 );
 
+-- Defesa no banco: não permite que um pedido novo contorne a classificação de um registro antigo
+-- que ainda esteja aberto com o mesmo número e destino.
+CREATE OR REPLACE FUNCTION public.impedir_pedido_duplicado_sem_empresa()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $guard$
+BEGIN
+  IF new.empresa_codigo IS NULL THEN
+    RAISE EXCEPTION 'Selecione a empresa do pedido antes de enviar';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.pedidos p
+    WHERE p.numero = new.numero
+      AND p.setor_destino = new.setor_destino
+      AND p.status <> 'confirmado'
+      AND p.excluido_em IS NULL
+      AND p.empresa_codigo IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Existe pedido antigo sem empresa para este número e destino. O administrador precisa classificá-lo antes de um novo envio.';
+  END IF;
+
+  RETURN new;
+END;
+$guard$;
+
+DROP TRIGGER IF EXISTS pedidos_empresa_guard ON public.pedidos;
+CREATE TRIGGER pedidos_empresa_guard
+BEFORE INSERT ON public.pedidos
+FOR EACH ROW
+EXECUTE FUNCTION public.impedir_pedido_duplicado_sem_empresa();
+
 -- Pedido sem empresa continua visível, mas só pode ser movimentado após classificação administrativa.
 DROP POLICY IF EXISTS "destino resolve pedidos recebidos" ON public.pedidos;
 DROP POLICY IF EXISTS "origem trata pedidos devolvidos" ON public.pedidos;
