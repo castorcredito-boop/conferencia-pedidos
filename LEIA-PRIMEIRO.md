@@ -8,9 +8,13 @@ Avise a equipe para sair e faça a atualização fora do horário de envios. No 
 
 ## 2. Atualizar o banco existente
 
-Extraia este ZIP (botão direito → Extrair tudo). Abra `supabase/atualizacao-v2.sql` com Bloco de Notas e copie TODO o conteúdo. No painel do banco que você já criou, abra **SQL Editor → New query**, cole e clique **Run**. Aguarde sucesso antes de continuar.
+Antes de executar SQL, confirme quais migrações já foram aplicadas e faça backup das tabelas `pedidos`, `pedido_eventos`, `acessos` e `administradores`.
 
-NÃO execute novamente `schema.sql` antigo: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. O novo arquivo adiciona campos de exclusão, divergência, ordem e troca de senha e atualiza o histórico. Não apaga pedidos/acessos. Pode ser repetido sem limpar exigências de troca de senha.
+- Se o banco ainda NÃO recebeu a atualização v2, execute `supabase/atualizacao-v2.sql` no **SQL Editor → New query** e aguarde sucesso.
+- Depois, execute `supabase/atualizacao-v3-estofados.sql` para acrescentar o setor Estofados ao tipo `public.setor`.
+- Se a v2 já foi aplicada anteriormente, não a repita só por causa do novo setor: execute apenas a v3, caso ainda não tenha sido aplicada.
+
+NÃO execute novamente `schema.sql` em um banco existente: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. A v2 adiciona campos de exclusão, divergência, ordem e troca de senha e atualiza o histórico. A v3 apenas acrescenta o novo valor do enum; não recria tabelas nem apaga pedidos/acessos.
 
 Os novos pedidos mantêm a ordem digitada. A ordem original dos antigos não pode ser reconstruída com certeza.
 
@@ -18,9 +22,9 @@ Os novos pedidos mantêm a ordem digitada. A ordem original dos antigos não pod
 
 No painel do banco externo, **Authentication → Sign In / Providers → Email** (ou **Providers → Email**), ative login por e-mail/senha. O aplicativo mostra LOGIN e converte nomes em um identificador interno: a equipe não precisa digitar e-mail. Mantenha cadastro público desligado: o administrador cria usuários. Mantenha Google ligado para seu acesso administrativo existente.
 
-IMPORTANTE: a senha inicial solicitada `12345` tem cinco caracteres. O padrão do banco costuma exigir seis. Confira se a configuração de comprimento mínimo aceita 5 e sem exigência de letras/símbolos para a senha inicial. As senhas pessoais no aplicativo exigem pelo menos seis.
+ATENÇÃO — divergência de senha temporária identificada no código: `src/lib/login.ts` e `worker/index.ts` usam atualmente `123456` para criação e redefinição de usuários; porém, a tela de login e os testes ainda mencionam `12345`. Até padronizar esses arquivos, o valor realmente enviado pelo Worker é `123456`. A senha pessoal criada pelo usuário exige pelo menos seis caracteres.
 
-Não pude verificar a configuração do SEU banco externo. Se ele NÃO aceitar mínimo 5 ou rejeitar `12345`, o cadastro/reset não funcionará com essa senha: envie a mensagem e precisaremos escolher uma senha inicial com seis ou mais caracteres. Não faça atalhos para burlar a proteção. O pacote não altera a senha inicial silenciosamente.
+Não reduza a exigência de segurança do Supabase para contornar essa divergência. O ideal é padronizar a senha temporária, o texto da tela e os testes em uma única alteração de código antes de orientar a equipe.
 
 Não precisa desligar confirmação de e-mail global: contas criadas pelo administrador são confirmadas individualmente.
 
@@ -99,9 +103,9 @@ Os antigos e-mails não viram nomes de login automaticamente: crie nomes novos n
 
 ## 8. Validação e limites
 
-Na preparação foram testados login/envio com dados simulados em navegador, senha inicial, permissões administrativas, preparação do site e empacotamento Cloudflare. O SQL foi executado duas vezes num banco temporário e conferidos ordem, correção 335118→335188, exclusão com histórico e divergência. Não toca nos seus pedidos reais.
+Na preparação desta versão, houve testes simulados descritos no histórico de desenvolvimento. Isso não substitui uma execução atual de `npm test`, `npm run typecheck` e testes funcionais no banco real.
 
-NÃO foi possível testar login/reset no SEU banco externo ou publicar nas SUAS contas: somente você tem acesso. A senha mínima e as chaves permanecem pendentes da sua conferência. Faça os testes do passo 6 antes de liberar a equipe.
+A implantação atual apareceu como **Ready** no Cloudflare e a atualização do enum Estofados foi executada e conferida no banco de produção. Ainda é necessário testar login/criação/reset de usuários, envio, confirmação, devolução, busca por datas e o painel Financeiro com dados de teste antes de liberar a equipe.
 
 Permaneça nos planos gratuitos; existem franquias e limites, não capacidade ilimitada. Não precisa domínio pago. Confira consumo sem ativar upgrades.
 
