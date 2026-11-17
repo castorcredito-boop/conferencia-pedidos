@@ -354,7 +354,7 @@ export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
     .filter((p) => estaNoFiltroPrazo(p.resolvido_em, filtroPrazo, agora))
     .map((pedido) => ({
       pedido,
-      dias: Math.floor((agora - new Date(pedido.resolvido_em!).getTime()) / 86400000),
+      dias: Math.max(0, Math.floor((agora - new Date(pedido.resolvido_em!).getTime()) / 86400000)),
     }))
     .sort((a, b) => b.dias - a.dias);
 
