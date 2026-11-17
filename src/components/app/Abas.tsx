@@ -99,9 +99,15 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
       } else if (erro.code === "23505") {
         toast.error("Um ou mais pedidos dessa empresa já estão ativos no setor de destino. Confira a lista antes de reenviar.");
       } else {
-        toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
+        const detalhe = erro.message?.trim();
+        toast.error(
+          detalhe
+            ? `Falha ao enviar: ${detalhe}`
+            : "Não foi possível enviar. Confira a conexão e as permissões do banco.",
+          { duration: 14000 },
+        );
       }
-      console.error(e);
+      console.error("Falha no envio de pedidos:", e);
     } finally {
       setEnviando(false);
       qc.invalidateQueries({ queryKey: ["pedidos"] });
