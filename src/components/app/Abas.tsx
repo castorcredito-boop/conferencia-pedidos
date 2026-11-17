@@ -175,7 +175,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       observacao: extraObs.trim() || "Pedido físico recebido sem estar na relação",
     });
     setOcupado(false);
-    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
+    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} da ${empresaLabel(extraEmpresa)} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
     toast.success(`Pedido ${numero} (${empresaLabel(extraEmpresa)}) enviado para ${SETOR_LABEL[extraDe]} confirmar o envio.`);
     setExtraNum(""); setExtraObs(""); setExtraEmpresa("");
     qc.invalidateQueries({ queryKey: ["pedidos"] });
@@ -220,7 +220,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       .eq("id", devolver.id);
     setOcupado(false);
     if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${devolver.numero} devolvido.`);
+    toast.success(`Pedido ${devolver.numero} (${empresaLabel(devolver.empresa_codigo)}) devolvido.`);
     setDevolver(null); setMotivo("");
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
@@ -269,7 +269,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       )}
       <Dialog open={!!devolver} onOpenChange={(o) => !o && setDevolver(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Devolver pedido {devolver?.numero}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Devolver pedido {devolver?.numero} · {empresaLabel(devolver?.empresa_codigo)}</DialogTitle></DialogHeader>
           <Textarea autoFocus rows={4} placeholder="Motivo da devolução" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setDevolver(null)}>Cancelar</Button>
@@ -314,7 +314,7 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
     const { error } = await supabase.from("pedidos")
       .update({ numero, status: "aguardando", observacao: obs[p.id]?.trim() || p.observacao, resolvido_em: null, resolvido_por_email: null })
       .eq("id", p.id);
-    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
+    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} da ${empresaLabel(p.empresa_codigo)} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
     toast.success(`Pedido ${numero} (${empresaLabel(p.empresa_codigo)}) reenviado para ${SETOR_LABEL[p.setor_destino]}.`);
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
@@ -323,7 +323,7 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
     if (!excluir) return;
     const { error } = await supabase.from("pedidos").update({ excluido_em: new Date().toISOString() }).eq("id", excluir.id);
     if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${excluir.numero} excluído.`);
+    toast.success(`Pedido ${excluir.numero} (${empresaLabel(excluir.empresa_codigo)}) excluído.`);
     setExcluir(null);
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
