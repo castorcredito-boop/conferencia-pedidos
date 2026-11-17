@@ -182,7 +182,8 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
   }
 
   const visiveis = pedidos.filter((p) => p.numero.includes(limparNumero(filtro)));
-  const todos = visiveis.length > 0 && visiveis.every((p) => sel.has(p.id));
+  const selecionaveis = visiveis.filter((p) => !!p.empresa_codigo);
+  const todos = selecionaveis.length > 0 && selecionaveis.every((p) => sel.has(p.id));
 
   function alternar(id: string) {
     const n = new Set(sel);
@@ -243,23 +244,23 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="w-8 pb-2"><Checkbox checked={todos} onCheckedChange={() => setSel(todos ? new Set() : new Set(visiveis.map((p) => p.id)))} /></th>
+                <th className="w-8 pb-2"><Checkbox disabled={!selecionaveis.length} checked={todos} onCheckedChange={() => setSel(todos ? new Set() : new Set(selecionaveis.map((p) => p.id)))} /></th>
                 <th className="pb-2">Pedido</th><th className="pb-2">De</th><th className="pb-2">Enviado</th><th className="pb-2">Observação</th><th />
               </tr>
             </thead>
             <tbody className="divide-y">
               {visiveis.map((p) => (
                 <tr key={p.id} className="align-top">
-                  <td className="py-2"><Checkbox checked={sel.has(p.id)} onCheckedChange={() => alternar(p.id)} /></td>
-                  <td className="py-2"><div className="mb-1 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</div><Num v={p.numero} />{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
+                  <td className="py-2"><Checkbox disabled={!p.empresa_codigo} checked={sel.has(p.id)} onCheckedChange={() => alternar(p.id)} /></td>
+                  <td className="py-2"><div className="mb-1 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</div><Num v={p.numero} />{!p.empresa_codigo && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge>}{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
                   <td className="py-2">{SETOR_LABEL[p.setor_origem]}{p.divergencia && <p className="text-xs text-muted-foreground">recebeu o físico sem relação — vocês enviaram?</p>}</td>
                   <td className="py-2 text-xs text-muted-foreground">{formatarData(p.updated_at)}<br />{emailParaLogin(p.criado_por_email ?? "")}</td>
                   <td className="max-w-xs py-2 text-muted-foreground">{p.observacao}</td>
                   <td className="py-2 text-right">
                     {!p.divergencia && (
-                      <Button size="sm" variant="ghost" onClick={() => { setDevolver(p); setMotivo("Pedido não veio no físico (faltou)"); }}><PackageX className="size-4" /> Faltou</Button>
+                      <Button size="sm" variant="ghost" disabled={!p.empresa_codigo || ocupado} onClick={() => { setDevolver(p); setMotivo("Pedido não veio no físico (faltou)"); }}><PackageX className="size-4" /> Faltou</Button>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => { setDevolver(p); setMotivo(p.divergencia ? "Não enviamos este pedido" : ""); }}><Undo2 className="size-4" /> {p.divergencia ? "Não enviei" : "Devolver"}</Button>
+                    <Button size="sm" variant="ghost" disabled={!p.empresa_codigo || ocupado} onClick={() => { setDevolver(p); setMotivo(p.divergencia ? "Não enviamos este pedido" : ""); }}><Undo2 className="size-4" /> {p.divergencia ? "Não enviei" : "Devolver"}</Button>
                   </td>
                 </tr>
               ))}
@@ -341,8 +342,8 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
               <div className="mt-3 grid gap-2 md:grid-cols-[11rem_1fr_auto_auto]">
                 <Input className="font-mono" placeholder={`Nº correto (${p.numero})`} value={num[p.id] ?? ""} onChange={(e) => setNum({ ...num, [p.id]: e.target.value })} />
                 <Input placeholder="Nova observação (opcional)" value={obs[p.id] ?? ""} onChange={(e) => setObs({ ...obs, [p.id]: e.target.value })} />
-                <Button onClick={() => reenviar(p)}><RotateCcw className="size-4" /> {limparNumero(num[p.id] ?? "") && limparNumero(num[p.id] ?? "") !== p.numero ? "Alterar e reenviar" : "Reenviar"}</Button>
-                <Button variant="outline" onClick={() => setExcluir(p)}><Trash2 className="size-4" /> Excluir</Button>
+                <Button disabled={!p.empresa_codigo} onClick={() => reenviar(p)}><RotateCcw className="size-4" /> {limparNumero(num[p.id] ?? "") && limparNumero(num[p.id] ?? "") !== p.numero ? "Alterar e reenviar" : "Reenviar"}</Button>
+                <Button variant="outline" disabled={!p.empresa_codigo} onClick={() => setExcluir(p)}><Trash2 className="size-4" /> Excluir</Button>
               </div>
             </li>
           ))}
@@ -410,7 +411,7 @@ export function AbaClassificarEmpresas({ pedidos }: { pedidos: Pedido[] }) {
             <tbody className="divide-y">
               {pendentes.map((p) => (
                 <tr key={p.id}>
-                  <td className="py-3"><Num v={p.numero} /></td>
+                  <td className="py-3"><Num v={p.numero} /> {!p.empresa_codigo && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge>}</td>
                   <td className="py-3">{SETOR_LABEL[p.setor_origem]} → {SETOR_LABEL[p.setor_destino]}</td>
                   <td className="py-3 text-xs text-muted-foreground">{formatarData(p.created_at)}</td>
                   <td className="py-3">
