@@ -53,6 +53,30 @@ create index pedidos_empresa_numero_idx on public.pedidos (empresa_codigo, numer
 grant select, insert, update on public.pedidos to authenticated;
 alter table public.pedidos enable row level security;
 
+-- Defesa no banco contra reenvio de um número que existe em registro antigo sem empresa.
+create or replace function public.impedir_pedido_duplicado_sem_empresa()
+returns trigger language plpgsql security definer set search_path = public as $
+begin
+  if new.empresa_codigo is null then
+    raise exception 'Selecione a empresa do pedido antes de enviar';
+  end if;
+
+  if exists (
+    select 1 from public.pedidos p
+    where p.numero = new.numero
+      and p.setor_destino = new.setor_destino
+      and p.status <> 'confirmado'
+      and p.excluido_em is null
+      and p.empresa_codigo is null
+  ) then
+    raise exception 'Existe pedido antigo sem empresa para este número e destino. O administrador precisa classificá-lo antes de um novo envio.';
+  end if;
+
+  return new;
+end $;
+create trigger pedidos_empresa_guard before insert on public.pedidos
+for each row execute function public.impedir_pedido_duplicado_sem_empresa();
+
 -- ---------- Histórico (só o banco escreve) ----------
 create table public.pedido_eventos (
   id uuid primary key default gen_random_uuid(),
