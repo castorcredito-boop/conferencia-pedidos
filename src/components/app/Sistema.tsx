@@ -46,7 +46,6 @@ export function Sistema({ session }: { session: Session }) {
         const { data, error } = await supabase.from("pedidos").select("*")
           .eq("setor_destino", "FINANCEIRO").eq("status", "confirmado")
           .is("excluido_em", null).not("resolvido_em", "is", null)
-          .lt("resolvido_em", new Date(Date.now() - 3 * 86400000).toISOString())
           .order("resolvido_em", { ascending: true }).range(inicio, inicio + 999);
         if (error) throw error; recebidos.push(...((data ?? []) as Pedido[]));
         if (!data || data.length < 1000) break;
