@@ -120,6 +120,7 @@ create policy "enviar do meu setor" on public.pedidos for insert to authenticate
     and criado_por = auth.uid()
     and status = 'aguardando'
     and excluido_em is null
+    and empresa_codigo is not null
   );
 -- A leitura geral é intencional: usuários de qualquer setor podem consultar os pedidos.
 -- A alteração é restrita ao fluxo do pedido:
