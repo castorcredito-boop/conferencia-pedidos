@@ -190,7 +190,7 @@ RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public'
-AS $
+AS $fn$
 BEGIN
   IF NOT public.sou_admin() THEN
     RAISE EXCEPTION 'Apenas o administrador pode classificar pedidos antigos';
@@ -217,7 +217,7 @@ BEGIN
   WHERE pedido_id = p_pedido_id
     AND empresa_codigo IS NULL;
 END;
-$;
+$fn$;
 
 REVOKE ALL ON FUNCTION public.classificar_empresa_pedido(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.classificar_empresa_pedido(uuid, text) TO authenticated;
