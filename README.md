@@ -84,7 +84,7 @@ O aplicativo também controla o acesso por dia no navegador: após a mudança do
 
 A aba **Pedidos parados** aparece somente para usuários do Financeiro. Ela apresenta pedidos cujo recebimento físico foi confirmado pelo Financeiro e para os quais não foi identificado um envio posterior feito por esse setor.
 
-Os filtros permitem visualizar pedidos acima de **3, 5, 8 e 10 dias**, considerando a data de confirmação do recebimento.
+Os filtros são acumulados e consideram o tempo desde a confirmação do recebimento: **Dentro dos 3 DIAS** (até 3 dias), **Dentro dos 5 DIAS** (até 5 dias), **Dentro dos 8 DIAS** (até 8 dias), **Dentro dos 10 DIAS** (até 10 dias) e **Acima de 10 dias** (mais de 10 dias). Todos exibem somente pedidos que ainda não foram enviados novamente pelo Financeiro.
 
 ### Atualização
 
