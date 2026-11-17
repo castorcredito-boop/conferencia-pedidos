@@ -426,7 +426,8 @@ export function AbaBusca() {
   const [modo, setModo] = useState<"numero" | "envio" | "recebimento">("numero");
   const [termo, setTermo] = useState("");
   const [dataDia, setDataDia] = useState("");
-  const [buscado, setBuscado] = useState<string | null>(null);
+  const [empresaFiltro, setEmpresaFiltro] = useState<"todas" | EmpresaCodigo | "sem_empresa">("todas");
+  const [buscado, setBuscado = useState<string | null>(null);
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [carregando, setCarregando] = useState(false);
 
@@ -437,8 +438,10 @@ export function AbaBusca() {
       if (modo === "numero") {
         const n = limparNumero(termo);
         if (!n) return;
-        const { data, error } = await supabase.from("pedido_eventos").select("*")
-          .eq("numero", n).order("created_at", { ascending: false });
+        let consulta = supabase.from("pedido_eventos").select("*").eq("numero", n);
+        if (empresaFiltro === "sem_empresa") consulta = consulta.is("empresa_codigo", null);
+        else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
+        const { data, error } = await consulta.order("created_at", { ascending: false });
         if (error) throw error;
         setEventos(data ?? []);
         setBuscado(`Pedido ${n}`);
@@ -459,9 +462,11 @@ export function AbaBusca() {
 
       const encontrados: Evento[] = [];
       for (let pagina = 0; ; pagina++) {
-        const { data, error } = await supabase.from("pedido_eventos").select("*")
-          .gte("created_at", inicio).lt("created_at", fim)
-          .order("created_at", { ascending: false })
+        let consulta = supabase.from("pedido_eventos").select("*")
+          .gte("created_at", inicio).lt("created_at", fim);
+        if (empresaFiltro === "sem_empresa") consulta = consulta.is("empresa_codigo", null);
+        else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
+        const { data, error } = await consulta.order("created_at", { ascending: false })
           .range(pagina * 1000, pagina * 1000 + 999);
         if (error) throw error;
         encontrados.push(...(data ?? []));
@@ -485,6 +490,14 @@ export function AbaBusca() {
     <Painel titulo="Histórico e consulta de pedidos">
       <form onSubmit={buscar} className="grid gap-3">
         <div className="flex flex-wrap gap-2">
+          <Select value={empresaFiltro} onValueChange={(v) => setEmpresaFiltro(v as typeof empresaFiltro)}>
+            <SelectTrigger className="h-9 w-52"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todas">Todas as empresas</SelectItem>
+              {EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}
+              <SelectItem value="sem_empresa">Empresa não informada</SelectItem>
+            </SelectContent>
+          </Select>
           <Button type="button" size="sm" variant={modo === "numero" ? "default" : "outline"} onClick={() => setModo("numero")}>Por número</Button>
           <Button type="button" size="sm" variant={modo === "envio" ? "default" : "outline"} onClick={() => setModo("envio")}>Por data de envio</Button>
           <Button type="button" size="sm" variant={modo === "recebimento" ? "default" : "outline"} onClick={() => setModo("recebimento")}>Por data de recebimento</Button>
@@ -514,7 +527,7 @@ export function AbaBusca() {
               {eventos.map((ev) => (
                 <li key={ev.id} className="relative pb-5">
                   <span className="absolute -left-[27px] top-1 size-3 rounded-full bg-accent" />
-                  <p className="text-sm font-medium">{ev.acao} · Pedido {ev.numero}</p>
+                  <p className="text-sm font-medium">{empresaLabel(ev.empresa_codigo)} · {ev.acao} · Pedido {ev.numero}</p>
                   {ev.detalhe && <p className="text-sm text-muted-foreground">{ev.detalhe}</p>}
                   <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {emailParaLogin(ev.usuario_email ?? "")}{ev.setor ? ` (${SETOR_LABEL[ev.setor]})` : ""}</p>
                 </li>
@@ -579,11 +592,12 @@ export function AbaRegistros({ pedidos, setor }: { pedidos: Pedido[]; setor: Set
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Status</th><th className="pb-2">Atualizado</th><th className="pb-2">Detalhe</th></tr>
+              <tr><th className="pb-2">Empresa</th><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Status</th><th className="pb-2">Atualizado</th><th className="pb-2">Detalhe</th></tr>
             </thead>
             <tbody className="divide-y">
               {[...visiveis].reverse().slice(0, 500).map((p) => (
                 <tr key={p.id} className="align-top">
+                  <td className="py-2 font-medium">{empresaLabel(p.empresa_codigo)}</td>
                   <td className="py-2"><Num v={p.numero} /></td>
                   <td className="py-2">{SETOR_LABEL[p.setor_origem]} → {SETOR_LABEL[p.setor_destino]}</td>
                   <td className="py-2"><StatusBadge status={p.status} /></td>
