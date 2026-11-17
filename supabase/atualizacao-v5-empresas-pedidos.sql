@@ -73,6 +73,46 @@ WITH CHECK (
   AND empresa_codigo IS NOT NULL
 );
 
+-- Pedido sem empresa continua visível, mas só pode ser movimentado após classificação administrativa.
+DROP POLICY IF EXISTS "destino resolve pedidos recebidos" ON public.pedidos;
+DROP POLICY IF EXISTS "origem trata pedidos devolvidos" ON public.pedidos;
+
+CREATE POLICY "destino resolve pedidos recebidos"
+ON public.pedidos
+FOR UPDATE
+TO authenticated
+USING (
+  public.meu_setor() = setor_destino
+  AND status = 'aguardando'
+  AND excluido_em IS NULL
+  AND empresa_codigo IS NOT NULL
+)
+WITH CHECK (
+  public.meu_setor() = setor_destino
+  AND status IN ('confirmado', 'devolvido')
+  AND excluido_em IS NULL
+  AND empresa_codigo IS NOT NULL
+);
+
+CREATE POLICY "origem trata pedidos devolvidos"
+ON public.pedidos
+FOR UPDATE
+TO authenticated
+USING (
+  public.meu_setor() = setor_origem
+  AND status = 'devolvido'
+  AND excluido_em IS NULL
+  AND empresa_codigo IS NOT NULL
+)
+WITH CHECK (
+  public.meu_setor() = setor_origem
+  AND (
+    (status = 'aguardando' AND excluido_em IS NULL)
+    OR (status = 'devolvido' AND excluido_em IS NOT NULL)
+  )
+  AND empresa_codigo IS NOT NULL
+);
+
 -- Impede que a empresa seja modificada após o cadastro inicial do pedido.
 CREATE OR REPLACE FUNCTION public.antes_update_pedido()
 RETURNS trigger
