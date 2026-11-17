@@ -5,7 +5,7 @@ import { LogOut, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SETOR_LABEL, type Pedido, type Setor } from "@/lib/pedidos";
+import { SETOR_LABEL, chavePedido, type Pedido, type Setor } from "@/lib/pedidos";
 import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros, AbaPendentesFinanceiro } from "./Abas";
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
@@ -51,17 +51,22 @@ export function Sistema({ session }: { session: Session }) {
         if (!data || data.length < 1000) break;
       }
       const numeros = [...new Set(recebidos.map((p) => p.numero))];
-      const envios: { numero: string; created_at: string }[] = [];
+      const envios: { numero: string; empresa_codigo: string | null; created_at: string }[] = [];
       for (let i = 0; i < numeros.length; i += 100) {
-        const { data, error } = await supabase.from("pedidos").select("numero,created_at")
+        const { data, error } = await supabase.from("pedidos").select("numero,empresa_codigo,created_at")
           .eq("setor_origem", "FINANCEIRO").is("excluido_em", null).in("numero", numeros.slice(i, i + 100));
         if (error) throw error; envios.push(...(data ?? []));
       }
       const datasEnvio = new Map<string, string[]>();
-      for (const envio of envios) { const datas = datasEnvio.get(envio.numero) ?? []; datas.push(envio.created_at); datasEnvio.set(envio.numero, datas); }
+      for (const envio of envios) {
+        const chave = chavePedido(envio.empresa_codigo, envio.numero);
+        const datas = datasEnvio.get(chave) ?? [];
+        datas.push(envio.created_at);
+        datasEnvio.set(chave, datas);
+      }
       return recebidos.filter((p) => {
         const recebidoEm = p.resolvido_em ?? p.created_at;
-        return !(datasEnvio.get(p.numero) ?? []).some((data) => data > recebidoEm);
+        return !(datasEnvio.get(chavePedido(p.empresa_codigo, p.numero)) ?? []).some((data) => data > recebidoEm);
       });
     },
   });
