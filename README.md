@@ -109,6 +109,7 @@ Para instalar em um projeto Supabase vazio, aplique os scripts na ordem necessá
 1. `supabase/schema.sql`: cria os tipos, tabelas, funções, políticas e dados iniciais.
 2. `supabase/atualizacao-v2.sql`: adiciona campos e regras da versão atual do fluxo de pedidos, incluindo exclusão lógica, divergências, ordenação e troca de senha.
 3. `supabase/atualizacao-v3-estofados.sql`: adiciona o setor Estofados ao tipo de setor.
+4. `supabase/atualizacao-v4-permissoes-pedidos.sql`: restringe quem pode alterar pedidos, mantendo a consulta entre setores.
 
 ### Banco já existente
 
@@ -183,7 +184,11 @@ npx wrangler deploy # publica o Worker e os arquivos estáticos
 
 ---
 
-## 8. Cuidados operacionais e de segurança
+## 8. Permissões de consulta e alteração
+
+Usuários cadastrados em qualquer setor podem consultar os pedidos e o histórico de todos os setores. Essa leitura compartilhada é intencional. As alterações são controladas por políticas RLS: o setor de destino pode confirmar ou devolver somente pedidos que estejam aguardando sua conferência; o setor de origem pode corrigir, reenviar ou excluir logicamente somente pedidos devolvidos a ele. Outros pedidos não podem ser alterados por esses usuários.
+
+## 9. Cuidados operacionais e de segurança
 
 - Faça backup do banco antes de aplicar alterações SQL.
 - Mantenha o cadastro público de usuários desabilitado; a criação e redefinição devem passar pelo administrador.
