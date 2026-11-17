@@ -71,6 +71,27 @@ export function Sistema({ session }: { session: Session }) {
     },
   });
 
+  const pedidosAntigosSemEmpresa = useQuery({
+    queryKey: ["pedidos-antigos-sem-empresa"],
+    enabled: !!perfil.data?.admin && !perfil.data?.trocar,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
+    queryFn: async () => {
+      const antigos: Pedido[] = [];
+      for (let pagina = 0; ; pagina++) {
+        const { data, error } = await supabase.from("pedidos").select("*")
+          .is("empresa_codigo", null).is("excluido_em", null)
+          .in("status", ["aguardando", "devolvido"])
+          .order("created_at", { ascending: true })
+          .range(pagina * 1000, pagina * 1000 + 999);
+        if (error) throw error;
+        antigos.push(...((data ?? []) as Pedido[]));
+        if (!data || data.length < 1000) break;
+      }
+      return antigos;
+    },
+  });
+
   useEffect(() => {
     const ch = supabase
       .channel("pedidos-live")
@@ -123,7 +144,10 @@ export function Sistema({ session }: { session: Session }) {
             <Button variant="ghost" size="sm" onClick={sair}><LogOut className="size-4" /> Sair</Button>
           </div>
         </header>
-        <main className="mx-auto max-w-3xl px-4 py-6"><AbaAcessos /></main>
+        <main className="mx-auto max-w-4xl grid gap-4 px-4 py-6">
+          <AbaAcessos />
+          <AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} />
+        </main>
       </div>
     );
   }
@@ -186,7 +210,7 @@ export function Sistema({ session }: { session: Session }) {
             <TabsTrigger value="busca">Buscar pedido</TabsTrigger>
             <TabsTrigger value="registros">Registros</TabsTrigger>
             {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro">Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
-            {admin && <TabsTrigger value="empresas-antigas">Empresas antigas ({lista.filter((p) => !p.empresa_codigo && p.status !== "confirmado" && !p.excluido_em).length})</TabsTrigger>}
+            {admin && <TabsTrigger value="empresas-antigas">Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
             {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
           </TabsList>
           <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
@@ -195,7 +219,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="busca"><AbaBusca /></TabsContent>
           <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
           {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} /></TabsContent>}
-          {admin && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={lista} /></TabsContent>}
+          {admin && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
           {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
         </Tabs>
       </main>
