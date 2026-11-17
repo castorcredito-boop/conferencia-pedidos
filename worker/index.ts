@@ -36,7 +36,7 @@ export async function salvar(r: Request, env: Env): Promise<Response> {
  }
  const criado=!id;
  const save=await fetch(id?`${url}/auth/v1/admin/users/${id}`:`${url}/auth/v1/admin/users`,{method:id?'PUT':'POST',headers,body:JSON.stringify(id?{password:SENHA_INICIAL}:{email,password:SENHA_INICIAL,email_confirm:true})});
- if(!save.ok)return json({error:"Não foi possível criar/resetar a senha. Confira se o banco aceita senha inicial de cinco caracteres."},502);
+ if(!save.ok)return json({error:"Não foi possível criar/resetar a senha. Confira a política de senha configurada no Supabase."},502);
  const access=await fetch(d.setor===null?`${url}/rest/v1/acessos?email=eq.${encodeURIComponent(email)}`:`${url}/rest/v1/acessos?on_conflict=email`,{method:d.setor===null?'PATCH':'POST',headers:{...headers,Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(d.setor===null?{trocar_senha:true}:{email,setor:d.setor,trocar_senha:true})});
  if(!access.ok)return json({error:"Senha criada/resetada, mas faltou salvar o setor. Execute a atualização SQL e repita."},502);
  return json({ok:true,criado});
