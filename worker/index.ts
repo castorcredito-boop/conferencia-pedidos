@@ -17,7 +17,7 @@ export async function salvar(r: Request, env: Env): Promise<Response> {
  if (!input || typeof input !== 'object' || !('login' in input) || !('setor' in input)) return json({error:"Dados inválidos."},400);
  const d=input as {login:unknown;setor:unknown};
  const email=typeof d.login==='string' && d.login.length<=254 ? loginParaEmail(d.login):null;
- if (!email || (d.setor!==null && !['FINANCEIRO','COMERCIAL','LOGISTICA'].includes(String(d.setor)))) return json({error:"Login ou setor inválido."},400);
+ if (!email || (d.setor!==null && !['FINANCEIRO','COMERCIAL','LOGISTICA','ESTOFADOS'].includes(String(d.setor)))) return json({error:"Login ou setor inválido."},400);
  // Privileged credentials are used only after session and admin verification.
  const headers:Record<string,string>={apikey:env.SUPABASE_SERVICE_ROLE_KEY,"Content-Type":"application/json"};
  if (!env.SUPABASE_SERVICE_ROLE_KEY.startsWith('sb_secret_')) headers.Authorization=`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`;
