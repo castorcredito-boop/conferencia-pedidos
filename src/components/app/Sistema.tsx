@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SETOR_LABEL, chavePedido, type Pedido, type Setor } from "@/lib/pedidos";
-import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros, AbaPendentesFinanceiro } from "./Abas";
+import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros, AbaPendentesFinanceiro, AbaClassificarEmpresas } from "./Abas";
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
 import { emailParaLogin } from "@/lib/login";
@@ -186,6 +186,7 @@ export function Sistema({ session }: { session: Session }) {
             <TabsTrigger value="busca">Buscar pedido</TabsTrigger>
             <TabsTrigger value="registros">Registros</TabsTrigger>
             {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro">Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
+            {admin && <TabsTrigger value="empresas-antigas">Empresas antigas ({lista.filter((p) => !p.empresa_codigo && p.status !== "confirmado" && !p.excluido_em).length})</TabsTrigger>}
             {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
           </TabsList>
           <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
@@ -194,6 +195,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="busca"><AbaBusca /></TabsContent>
           <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
           {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} /></TabsContent>}
+          {admin && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={lista} /></TabsContent>}
           {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
         </Tabs>
       </main>
