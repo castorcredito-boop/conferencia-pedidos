@@ -31,7 +31,7 @@ export function Sistema({ session }: { session: Session }) {
       const ontem = new Date(); ontem.setDate(ontem.getDate() - 1); ontem.setHours(0, 0, 0, 0);
       const desde = ontem.toISOString();
       const { data, error } = await supabase.from("pedidos").select("*").is("excluido_em", null)
-        .or(\`status.neq.confirmado,and(status.eq.confirmado,updated_at.gte.\${desde})\`).order("seq", { ascending: true });
+        .or(`status.neq.confirmado,and(status.eq.confirmado,updated_at.gte.${desde})`).order("seq", { ascending: true });
       if (error) throw error; return (data as Pedido[]) ?? [];
     },
   });
