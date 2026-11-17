@@ -90,7 +90,8 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
       if (ok) toast.success("Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.", { duration: 10000 });
       if (abertosEmpresa.size) toast.warning(`Já estavam em aberto para ${empresaLabel(empresaCodigo)} nesse setor: ${[...abertosEmpresa].join(", ")}`, { duration: 10000 });
       if (antigosSemEmpresa.size) toast.warning(`Há pedidos antigos sem empresa informada. Não foram reenviados para evitar duplicidade: ${[...antigosSemEmpresa].join(", ")}. Identifique esses registros antes de tentar novamente.`, { duration: 12000 });
-      setLote(""); setObs("");
+      if (bloqueados.size) setLote([...bloqueados].join("\n"));
+      else { setLote(""); setObs(""); }
     } catch (e) {
       toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
       console.error(e);
