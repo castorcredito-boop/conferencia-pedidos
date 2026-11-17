@@ -161,21 +161,23 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
   const [ocupado, setOcupado] = useState(false);
   const outros = SETORES.filter((s) => s !== setor);
   const [extraNum, setExtraNum] = useState("");
+  const [extraEmpresa, setExtraEmpresa] = useState<EmpresaCodigo | "">("");
   const [extraDe, setExtraDe] = useState<Setor>(outros[0] ?? "COMERCIAL");
   const [extraObs, setExtraObs] = useState("");
 
   async function registrarExtra() {
     const numero = limparNumero(extraNum);
     if (!numero) return;
+    if (!extraEmpresa) { toast.error("Selecione a empresa do pedido físico."); return; }
     setOcupado(true);
     const { error } = await supabase.from("pedidos").insert({
-      numero, setor_origem: setor, setor_destino: extraDe, divergencia: true, criado_por_email: email,
+      numero, empresa_codigo: extraEmpresa, setor_origem: setor, setor_destino: extraDe, divergencia: true, criado_por_email: email,
       observacao: extraObs.trim() || "Pedido físico recebido sem estar na relação",
     });
     setOcupado(false);
     if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${numero} enviado para ${SETOR_LABEL[extraDe]} confirmar o envio.`);
-    setExtraNum(""); setExtraObs("");
+    toast.success(`Pedido ${numero} (${empresaLabel(extraEmpresa)}) enviado para ${SETOR_LABEL[extraDe]} confirmar o envio.`);
+    setExtraNum(""); setExtraObs(""); setExtraEmpresa("");
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
 
@@ -249,7 +251,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
               {visiveis.map((p) => (
                 <tr key={p.id} className="align-top">
                   <td className="py-2"><Checkbox checked={sel.has(p.id)} onCheckedChange={() => alternar(p.id)} /></td>
-                  <td className="py-2"><Num v={p.numero} />{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
+                  <td className="py-2"><div className="mb-1 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</div><Num v={p.numero} />{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
                   <td className="py-2">{SETOR_LABEL[p.setor_origem]}{p.divergencia && <p className="text-xs text-muted-foreground">recebeu o físico sem relação — vocês enviaram?</p>}</td>
                   <td className="py-2 text-xs text-muted-foreground">{formatarData(p.updated_at)}<br />{emailParaLogin(p.criado_por_email ?? "")}</td>
                   <td className="max-w-xs py-2 text-muted-foreground">{p.observacao}</td>
@@ -277,8 +279,14 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       </Dialog>
     </Painel>
     <Painel titulo="Chegou um pedido físico que não está na relação?">
-      <div className="grid gap-3 md:grid-cols-[10rem_12rem_1fr_auto] md:items-end">
+      <div className="grid gap-3 md:grid-cols-[10rem_13rem_12rem_1fr_auto] md:items-end">
         <div className="grid gap-2"><Label>Nº do pedido</Label><Input className="font-mono" value={extraNum} onChange={(e) => setExtraNum(e.target.value)} /></div>
+        <div className="grid gap-2"><Label>Empresa do pedido</Label>
+          <Select value={extraEmpresa} onValueChange={(v) => setExtraEmpresa(v as EmpresaCodigo)}>
+            <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+            <SelectContent>{EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
         <div className="grid gap-2"><Label>Veio de</Label>
           <Select value={extraDe} onValueChange={(v) => setExtraDe(v as Setor)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
@@ -286,7 +294,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
           </Select>
         </div>
         <div className="grid gap-2"><Label>Observação (opcional)</Label><Input value={extraObs} onChange={(e) => setExtraObs(e.target.value)} /></div>
-        <Button onClick={registrarExtra} disabled={!limparNumero(extraNum) || ocupado}><PackagePlus className="size-4" /> Registrar</Button>
+        <Button onClick={registrarExtra} disabled={!limparNumero(extraNum) || !extraEmpresa || ocupado}><PackagePlus className="size-4" /> Registrar</Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">O setor que enviou recebe o pedido na conferência dele. Ao confirmar, fica registrado como enviado e recebido.</p>
     </Painel>
@@ -307,7 +315,7 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
       .update({ numero, status: "aguardando", observacao: obs[p.id]?.trim() || p.observacao, resolvido_em: null, resolvido_por_email: null })
       .eq("id", p.id);
     if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${numero} reenviado para ${SETOR_LABEL[p.setor_destino]}.`);
+    toast.success(`Pedido ${numero} (${empresaLabel(p.empresa_codigo)}) reenviado para ${SETOR_LABEL[p.setor_destino]}.`);
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
 
@@ -327,7 +335,7 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
           {pedidos.map((p) => (
             <li key={p.id} className="rounded-md border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><Num v={p.numero} /> <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {emailParaLogin(p.resolvido_por_email ?? "")} · {formatarData(p.resolvido_em)}</span></div>
+                <div><span className="mr-2 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</span><Num v={p.numero} /> <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {emailParaLogin(p.resolvido_por_email ?? "")} · {formatarData(p.resolvido_em)}</span></div>
               </div>
               <p className="mt-2 rounded bg-muted px-3 py-2 text-sm"><span className="font-medium">Motivo:</span> {p.devolutiva}</p>
               <div className="mt-3 grid gap-2 md:grid-cols-[11rem_1fr_auto_auto]">
@@ -342,7 +350,7 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
       )}
       <Dialog open={!!excluir} onOpenChange={(o) => !o && setExcluir(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Excluir pedido {excluir?.numero}?</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Excluir pedido {excluir?.numero} · {empresaLabel(excluir?.empresa_codigo)}?</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">Ele sai das listas, mas continua no histórico da busca.</p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setExcluir(null)}>Cancelar</Button>
@@ -393,11 +401,12 @@ export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="pb-2">Pedido</th><th className="pb-2">Recebido de</th><th className="pb-2">Confirmado em</th><th className="pb-2">Tempo parado</th></tr>
+              <tr><th className="pb-2">Empresa</th><th className="pb-2">Pedido</th><th className="pb-2">Recebido de</th><th className="pb-2">Confirmado em</th><th className="pb-2">Tempo parado</th></tr>
             </thead>
             <tbody className="divide-y">
               {visiveis.map(({ pedido, dias }) => (
                 <tr key={pedido.id}>
+                  <td className="py-3 font-medium">{empresaLabel(pedido.empresa_codigo)}</td>
                   <td className="py-3"><Num v={pedido.numero} /></td>
                   <td className="py-3">{SETOR_LABEL[pedido.setor_origem]}</td>
                   <td className="py-3 text-muted-foreground">{formatarData(pedido.resolvido_em)}</td>
