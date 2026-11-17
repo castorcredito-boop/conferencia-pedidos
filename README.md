@@ -1,145 +1,194 @@
-# Conferência de Pedidos — versão independente (fora do Lovable)
+# Conferência de Pedidos
 
-Sistema de envio, conferência física e devolutiva de pedidos entre
-**Financeiro**, **Comercial** e **Logística**, com login só do Google e
-acesso liberado por e-mail cadastrado pelo administrador.
+Aplicação interna para registrar o envio de pedidos, confirmar o recebimento físico e acompanhar devoluções entre os setores da empresa.
 
-Esta pasta é **autônoma**: não depende do Lovable para nada. Ela só precisa
-de um banco de dados e de um lugar na internet para ser aberta pela equipe.
+**Endereço de produção:** https://conferencia-pedidos.castorcredito.workers.dev
 
----
-
-## 1. O que você precisa criar (tudo gratuito, tudo pelo navegador)
-
-| Serviço | Para que serve | Plano gratuito |
-| --- | --- | --- |
-| **Supabase** (supabase.com) | Banco de dados + login Google + atualização ao vivo | 2 projetos, 500 MB de banco, 50 mil logins/mês |
-| **GitHub** (github.com) | Guardar o código e o histórico | Repositórios privados ilimitados |
-| **Cloudflare Pages** (pages.cloudflare.com) | Deixar o site no ar com um endereço próprio | Hospedagem estática sem custo por visita |
-
-Nenhum deles cobra cartão para criar a conta gratuita.
-Você **não precisa instalar nada no computador**: o build é feito pelo
-Cloudflare a partir do GitHub.
+Este README descreve a arquitetura atualmente utilizada. Para instruções operacionais detalhadas de configuração e atualização do ambiente existente, consulte também [LEIA-PRIMEIRO.md](./LEIA-PRIMEIRO.md).
 
 ---
 
-## 2. Criar o banco de dados (Supabase)
+## 1. Arquitetura atual
 
-1. Acesse https://supabase.com e crie uma conta (pode entrar com o Google).
-2. **New project** → dê um nome (ex.: `conferencia-pedidos`), escolha uma região
-   próxima (São Paulo / `sa-east-1` se aparecer) e **guarde a senha do banco**
-   num lugar seguro.
-3. Quando o projeto ficar pronto, clique em **SQL Editor** (menu à esquerda) →
-   **New query**.
-4. Abra o arquivo `supabase/schema.sql` desta pasta, **copie todo o conteúdo**,
-   cole no editor e clique em **Run**.
-   → Isso cria as tabelas, as travas de segurança, o histórico automático e já
-   cadastra os 9 e-mails da equipe e o administrador.
-5. Anote dois valores que você vai precisar depois:
-   - **Settings → API → Project URL** (ex.: `https://abcd1234.supabase.co`)
-   - **Settings → API → Project API keys → `anon` / `public`** (um texto longo)
+O projeto não utiliza mais Cloudflare Pages nem depende exclusivamente de login Google.
 
-> Se você trocar o e-mail do administrador, rode no SQL Editor:
-> `delete from administradores where email='castorcredito@gmail.com';`
-> `insert into administradores(email) values ('novoemail@exemplo.com');`
+| Componente | Responsabilidade |
+| --- | --- |
+| **React + TypeScript + Vite** | Interface do sistema, compilada para arquivos estáticos na pasta `dist`. |
+| **Supabase** | PostgreSQL, autenticação, políticas de acesso (RLS) e atualização em tempo real. |
+| **Cloudflare Workers** | Publica a interface e executa a API administrativa `/api/usuarios`, usada para criar usuários e redefinir senhas. |
+| **GitHub** | Repositório do código e histórico de alterações. A branch de produção é `main`. |
 
----
+O Worker serve os arquivos de `dist` e encaminha as chamadas `/api/*` para o código do Worker. A configuração fica em [wrangler.jsonc](./wrangler.jsonc).
 
-## 3. Ativar o login com Google
+### Variáveis de ambiente
 
-### 3a. Criar as chaves do Google (uma vez só)
+O projeto utiliza variáveis em dois momentos diferentes:
 
-1. Acesse https://console.cloud.google.com e crie um projeto
-   (ex.: `conferencia-pedidos`).
-2. **APIs e serviços → Tela de consentimento OAuth**: escolha
-   *Externo*, preencha nome do app e seu e-mail, salve.
-3. **Credenciais → Criar credenciais → ID do cliente OAuth**:
-   - Tipo: **Aplicativo da Web**
-   - **Origens autorizadas de JavaScript**: o endereço do seu site
-     (depois use `https://conferencia-pedidos.pages.dev`)
-   - **URIs de redirecionamento autorizados**:
-     `https://SEU-PROJETO.supabase.co/auth/v1/callback`
-     (troque `SEU-PROJETO` pela URL do passo 2.5)
-4. Copie o **ID do cliente** e o **Secret do cliente**.
+**Variáveis de build (Vite / interface):**
 
-### 3b. Ligar no Supabase
+- `VITE_SUPABASE_URL`: URL do projeto Supabase.
+- `VITE_SUPABASE_ANON_KEY`: chave pública anon/publishable do mesmo projeto.
 
-1. No Supabase: **Authentication → Providers → Google → Enable**.
-2. Cole o ID do cliente e o Secret. Salvar.
-3. **Authentication → URL Configuration**:
-   - **Site URL**: o endereço final do seu site
-   - **Redirect URLs**: adicione o mesmo endereço
-4. Pronto: o botão "Entrar com Google" funciona.
+**Variáveis de execução (Cloudflare Worker):**
 
-> Só entra quem estiver na tabela `acessos`. Quem não estiver vê a tela
-> "Acesso não liberado", mesmo tendo conta Google.
+- `SUPABASE_URL`: URL do projeto Supabase.
+- `SUPABASE_ANON_KEY`: chave pública do mesmo projeto.
+- `SUPABASE_SERVICE_ROLE_KEY`: chave privada usada pelo endpoint administrativo. Deve ser cadastrada como **Secret** no Cloudflare, nunca no código, no GitHub ou em uma variável `VITE_*`.
+
+As variáveis de build e de execução têm finalidades diferentes. Configure ambas no projeto Cloudflare. Não compartilhe valores de chaves ou tokens.
 
 ---
 
-## 4. Guardar o código no GitHub
+## 2. Setores e acesso
 
-1. Crie um repositório **privado** no GitHub.
-2. Envie o conteúdo desta pasta (sem `node_modules` e sem `.env` — o
-   `.gitignore` já cuida disso).
-   - Pelo navegador: **Add file → Upload files**.
-   - Ou, se um dia tiver o Git instalado: `git init`, `git add .`,
-     `git commit -m "primeira versão"`, `git push`.
+O sistema possui quatro setores:
 
----
+- **Financeiro** (`FINANCEIRO`)
+- **Comercial** (`COMERCIAL`)
+- **Logística** (`LOGISTICA`)
+- **Estofados** (`ESTOFADOS`)
 
-## 5. Colocar no ar (Cloudflare Pages)
+O administrador cadastra cada usuário e define seu setor na aba **Acessos**. O usuário não escolhe nem altera o próprio setor pela tela de login.
 
-1. Acesse https://pages.cloudflare.com → **Create a project** →
-   **Connect to Git** → escolha o repositório.
-2. Configurações de build:
-   - **Framework preset**: `Vite`
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-3. Em **Environment variables**, adicione:
-   - `VITE_SUPABASE_URL` = a Project URL do Supabase
-   - `VITE_SUPABASE_ANON_KEY` = a chave `anon`/`public` do Supabase
-4. **Save and Deploy**. Em ~1 minuto o site abre em
-   `https://NOME-DO-PROJETO.pages.dev`.
-5. Volte ao item 3b e coloque esse endereço no Supabase e no Google.
+### Login dos usuários
 
-Cada alteração que você sobe para o GitHub é publicada sozinha.
+- O acesso normal é feito com login e senha.
+- Um login simples, como `joao.silva`, é convertido internamente para `joao.silva@castor.local`. Quando é informado um e-mail completo, ele é utilizado como identificador.
+- A senha inicial ou de redefinição atualmente definida no código é `123456`. No primeiro acesso após a criação ou redefinição, o usuário precisa cadastrar uma senha pessoal com pelo menos seis caracteres.
+- O botão **Administrador: entrar com Google** permanece disponível para a conta administrativa autorizada no Supabase. A autorização administrativa é conferida no banco; o botão Google, sozinho, não concede privilégios.
 
-> Quer um endereço próprio (ex.: `conferencia.castor.ind.br`)? É só adicionar o
-> domínio em **Cloudflare Pages → Custom domains**. Custa o valor do registro
-> do domínio (cerca de R$ 40/ano no .com.br) — nada é cobrado pelo Cloudflare.
+O aplicativo também controla o acesso por dia no navegador: após a mudança do dia local, o usuário precisa entrar novamente.
 
 ---
 
-## 6. Rodar no computador (opcional)
+## 3. Funcionalidades
 
-Só se você tiver permissão de instalar o Node.js:
+### Envio e conferência
+
+- Um setor seleciona o destino e envia números de pedidos individualmente ou em lote.
+- O limite é de **500 pedidos por envio**.
+- O sistema remove espaços e o sufixo `.0` dos números colados e elimina duplicados no próprio lote.
+- Pedidos que já estejam abertos no setor de destino não são enviados novamente.
+- O setor de destino confirma o recebimento físico ou devolve o pedido com o motivo.
+- O setor de origem pode corrigir o número de um pedido devolvido e reenviá-lo.
+- Um pedido físico recebido sem constar na relação pode ser registrado como divergência, para o setor indicado confirmar o envio.
+
+### Histórico, pesquisa e registros
+
+- **Buscar pedido:** pesquisa pelo número e permite consultar eventos por período de envio ou de recebimento.
+- **Registros:** apresenta os pedidos originados pelo setor no dia atual, com filtros por número e status e exportação CSV compatível com Excel.
+- O histórico registra envio, confirmação, devolução e outras movimentações relevantes.
+
+### Controle exclusivo do Financeiro
+
+A aba **Pedidos parados** aparece somente para usuários do Financeiro. Ela apresenta pedidos cujo recebimento físico foi confirmado pelo Financeiro e para os quais não foi identificado um envio posterior feito por esse setor.
+
+Os filtros permitem visualizar pedidos acima de **3, 5, 8 e 10 dias**, considerando a data de confirmação do recebimento.
+
+### Atualização
+
+O sistema usa Supabase Realtime para invalidar as consultas quando há alterações na tabela de pedidos. Também realiza novas consultas periódicas: a lista operacional a cada 10 segundos e o painel de controle do Financeiro a cada 30 segundos.
+
+---
+
+## 4. Banco de dados
+
+As principais tabelas são:
+
+- `pedidos`: pedidos, setores de origem/destino, status e datas.
+- `pedido_eventos`: histórico de movimentações.
+- `acessos`: login/e-mail e setor autorizado.
+- `administradores`: contas com permissão administrativa.
+- `profiles`: perfil associado à conta de autenticação.
+
+### Criação de um banco novo
+
+Para instalar em um projeto Supabase vazio, aplique os scripts na ordem necessária:
+
+1. `supabase/schema.sql`: cria os tipos, tabelas, funções, políticas e dados iniciais.
+2. `supabase/atualizacao-v2.sql`: adiciona campos e regras da versão atual do fluxo de pedidos, incluindo exclusão lógica, divergências, ordenação e troca de senha.
+3. `supabase/atualizacao-v3-estofados.sql`: adiciona o setor Estofados ao tipo de setor.
+
+### Banco já existente
+
+Não execute novamente `schema.sql` em um banco que já contém as tabelas. Aplique somente as migrações que ainda não foram executadas, após conferir o estado do banco e fazer backup.
+
+No banco de produção deste projeto, a migração `atualizacao-v3-estofados.sql` já foi executada e conferida: o tipo `public.setor` retorna Financeiro, Comercial, Logística e Estofados.
+
+O SQL armazenado no GitHub **não é executado automaticamente** quando o código é publicado.
+
+---
+
+## 5. Publicação no Cloudflare Workers
+
+O projeto de produção é um **Worker**, não um projeto Cloudflare Pages.
+
+No painel Cloudflare, abra **Workers & Pages → conferencia-pedidos**.
+
+Configuração de build esperada:
+
+- **Build command:** `npm run build`
+- **Deploy command:** `npx wrangler deploy`
+- **Root directory:** raiz do repositório.
+
+Configure as variáveis de build e de execução descritas na seção 1. A chave `SUPABASE_SERVICE_ROLE_KEY` deve ser cadastrada como Secret.
+
+A branch de produção é `main`. Após incorporar uma alteração nessa branch, confira em **Deployments** se a nova versão ficou com status **Ready**. Depois, abra o endereço de produção e atualize o navegador com Ctrl + F5.
+
+---
+
+## 6. Desenvolvimento local
+
+Requisitos: Node.js e npm.
+
+Crie um arquivo local `.env` com as variáveis de build do Vite:
+
+```dotenv
+VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
+VITE_SUPABASE_ANON_KEY=SUA_CHAVE_PUBLICA
+```
+
+Não coloque a chave privada `service_role` em variáveis `VITE_*` nem em arquivos versionados.
+
+Comandos disponíveis:
 
 ```bash
-cp .env.example .env    # cole a URL e a chave do Supabase dentro do .env
 npm install
-npm run dev             # abre em http://localhost:5173
-npm test                # roda os testes das regras de pedido
-npm run build           # gera a pasta dist (a que vai para o ar)
+npm run dev       # inicia o Vite para desenvolvimento
+npm run typecheck # verifica os tipos TypeScript
+npm test          # executa os testes automatizados
+npm run build     # compila a interface para dist/
+npx wrangler deploy # publica o Worker e os arquivos estáticos
 ```
 
 ---
 
-## 7. Como o sistema funciona
+## 7. Estrutura do código
 
-- **Enviar pedidos**: escolhe o setor de destino, cola os números (um por linha
-  ou uma coluna copiada do Excel) e envia. Número repetido no mesmo setor é
-  barrado na hora.
-- **Conferência**: o setor destino marca "confirmado" (recebimento físico) ou
-  devolve com motivo.
-- **Devolvidos**: quem enviou corrige e reenvia.
-- **Buscar pedido**: histórico completo de idas e vindas de um número.
-- **Registros**: tabela filtrável e botão "Excel" (exporta .csv).
-- **Acessos** (só admin): cadastra/remove e-mail e setor. A pessoa nunca
-  escolhe o próprio setor.
-- Tudo aparece ao vivo para os outros setores, sem F5.
+| Caminho | Finalidade |
+| --- | --- |
+| `src/App.tsx` | Sessão e entrada no sistema. |
+| `src/components/app/Login.tsx` | Login por senha e opção de login administrativo Google. |
+| `src/components/app/Sistema.tsx` | Carregamento de perfil, pedidos, estatísticas e abas. |
+| `src/components/app/Abas.tsx` | Envio, conferência, devolvidos, busca, registros e controle do Financeiro. |
+| `src/components/app/AbaAcessos.tsx` | Cadastro, redefinição e remoção de acessos. |
+| `src/components/app/TrocarSenha.tsx` | Troca obrigatória da senha inicial. |
+| `src/lib/pedidos.ts` | Tipos, setores, status, normalização e exportação CSV. |
+| `src/lib/login.ts` e `src/lib/usuarios.ts` | Regras de login, lotes e comunicação com a API administrativa. |
+| `src/integrations/supabase/` | Cliente e tipos do Supabase. |
+| `supabase/` | Schema inicial e migrações SQL. |
+| `worker/index.ts` | API administrativa executada pelo Cloudflare Worker. |
+| `wrangler.jsonc` | Configuração de publicação do Worker e arquivos estáticos. |
 
-## 8. Custos
+---
 
-Do jeito que está, **R$ 0/mês**: banco, login e hospedagem ficam dentro das
-franquias gratuitas. Você só paga se crescer muito (banco acima de 500 MB ou
-muito acesso) ou se quiser um domínio próprio.
+## 8. Cuidados operacionais e de segurança
+
+- Faça backup do banco antes de aplicar alterações SQL.
+- Mantenha o cadastro público de usuários desabilitado; a criação e redefinição devem passar pelo administrador.
+- Nunca coloque chaves privadas em arquivos do frontend, no GitHub ou em variáveis com prefixo `VITE_`.
+- A chave pública anon/publishable pode estar no frontend, mas o acesso aos dados depende das políticas RLS configuradas no banco.
+- Não remova tabelas, colunas ou usuários para tentar reverter uma atualização. Prefira restaurar a versão anterior do código e mantenha o histórico do banco.
+- Após alterações, confira o status do Deployment e teste login, envio, confirmação, devolução, busca e controle do Financeiro antes de liberar a equipe.
+
