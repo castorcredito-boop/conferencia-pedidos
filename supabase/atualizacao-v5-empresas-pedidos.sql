@@ -231,6 +231,9 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public'
 AS $fn$
+DECLARE
+  v_numero text;
+  v_destino public.setor;
 BEGIN
   IF NOT public.sou_admin() THEN
     RAISE EXCEPTION 'Apenas o administrador pode classificar pedidos antigos';
@@ -238,6 +241,32 @@ BEGIN
 
   IF p_empresa_codigo IS NULL OR p_empresa_codigo NOT IN ('09', '10', '20', '30') THEN
     RAISE EXCEPTION 'Código de empresa inválido';
+  END IF;
+
+  SELECT numero, setor_destino
+  INTO v_numero, v_destino
+  FROM public.pedidos
+  WHERE id = p_pedido_id
+    AND empresa_codigo IS NULL
+    AND status <> 'confirmado'
+    AND excluido_em IS NULL
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pedido não encontrado, já classificado ou não está mais em aberto';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.pedidos p
+    WHERE p.id <> p_pedido_id
+      AND p.empresa_codigo = p_empresa_codigo
+      AND p.numero = v_numero
+      AND p.setor_destino = v_destino
+      AND p.status <> 'confirmado'
+      AND p.excluido_em IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Já existe um pedido ativo com essa empresa, número e setor de destino. Confira os dois registros antes de classificar.';
   END IF;
 
   -- Autoriza somente esta transação administrativa a preencher a empresa nula.
@@ -249,10 +278,6 @@ BEGIN
     AND empresa_codigo IS NULL
     AND status <> 'confirmado'
     AND excluido_em IS NULL;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Pedido não encontrado, já classificado ou não está mais em aberto';
-  END IF;
 
   -- Associa os eventos antigos ao mesmo pedido/empresa.
   UPDATE public.pedido_eventos
