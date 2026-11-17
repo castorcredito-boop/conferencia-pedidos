@@ -5,8 +5,21 @@
 BEGIN;
 
 DROP POLICY IF EXISTS "atualizar pedidos do meu setor" ON public.pedidos;
+DROP POLICY IF EXISTS "enviar do meu setor" ON public.pedidos;
 DROP POLICY IF EXISTS "destino resolve pedidos recebidos" ON public.pedidos;
 DROP POLICY IF EXISTS "origem trata pedidos devolvidos" ON public.pedidos;
+
+-- Um setor só pode criar pedido novo em seu próprio nome, sempre aguardando conferência.
+CREATE POLICY "enviar do meu setor"
+ON public.pedidos
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  setor_origem = public.meu_setor()
+  AND criado_por = auth.uid()
+  AND status = 'aguardando'
+  AND excluido_em IS NULL
+);
 
 -- O setor de destino só resolve pedidos aguardando sua conferência.
 CREATE POLICY "destino resolve pedidos recebidos"
