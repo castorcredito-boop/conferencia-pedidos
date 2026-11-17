@@ -14,9 +14,11 @@ Antes de executar SQL, confirme quais migrações já foram aplicadas e faça ba
 - Depois, execute `supabase/atualizacao-v3-estofados.sql` para acrescentar o setor Estofados ao tipo `public.setor`.
 - Se a v2 já foi aplicada anteriormente, não a repita só por causa do novo setor: execute apenas a v3, caso ainda não tenha sido aplicada.
 - Execute também `supabase/atualizacao-v4-permissoes-pedidos.sql` para restringir alterações de pedidos aos setores envolvidos no fluxo. A leitura de todos os setores continua liberada.
-- Por último, execute `supabase/atualizacao-v5-empresas-pedidos.sql` para adicionar o código da empresa aos pedidos e ao histórico, corrigir o controle de duplicidade e liberar a classificação administrativa dos pedidos antigos.
+- **Fase A — antes da publicação:** execute `supabase/atualizacao-v5a-empresas-colunas.sql`. Ela apenas acrescenta as colunas e índices de consulta; a versão antiga do site continua funcionando.
+- Publique o código novo pela incorporação do PR de empresas e aguarde o Cloudflare mostrar **Ready**. Durante a troca, combine uma breve pausa para a equipe não enviar, confirmar ou devolver pedidos.
+- **Fase B — depois da publicação:** execute `supabase/atualizacao-v5b-empresas-regras.sql`. Ela ativa a chave composta, os gatilhos e as regras de permissão que exigem empresa. Só retome as operações depois do sucesso desta fase e de atualizar o navegador com Ctrl + F5.
 
-NÃO execute novamente `schema.sql` em um banco existente: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. A v2 adiciona campos de exclusão, divergência, ordem e troca de senha; a v3 acrescenta Estofados; a v4 restringe alterações por setor; a v5 adiciona empresa ao pedido e ao histórico e atualiza a regra de duplicidade. As migrações são incrementais e preservam os registros antigos.
+NÃO execute novamente `schema.sql` em um banco existente: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. A v2 adiciona campos de exclusão, divergência, ordem e troca de senha; a v3 acrescenta Estofados; a v4 restringe alterações por setor; a v5a prepara as colunas de empresa sem interromper o site antigo; a v5b, após a publicação do código novo, ativa a identidade empresarial e a prevenção definitiva de duplicidade. As migrações são incrementais e preservam os registros antigos.
 
 Os novos pedidos mantêm a ordem digitada. A ordem original dos antigos não pode ser reconstruída com certeza.
 
