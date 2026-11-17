@@ -444,7 +444,7 @@ export function AbaBusca() {
       }
 
       const filtrados = encontrados.filter((ev) => modo === "envio"
-        ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para")
+        ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para") || ev.acao.includes("Envio confirmado")
         : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado"));
       setEventos(filtrados);
       setBuscado(`${modo === "envio" ? "Envios" : "Recebimentos"} em ${dataDia.split("-").reverse().join("/")}`);
