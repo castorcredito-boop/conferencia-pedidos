@@ -338,45 +338,92 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
   );
 }
 
+/* ---------------- Controle de pedidos recebidos pelo Financeiro ---------------- */
+export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
+  const [limiteDias, setLimiteDias] = useState(3);
+  const agora = Date.now();
+  const visiveis = pedidos
+    .map((p) => ({ pedido: p, dias: p.resolvido_em ? Math.floor((agora - new Date(p.resolvido_em).getTime()) / 86400000) : 0 }))
+    .filter((item) => item.dias > limiteDias)
+    .sort((a, b) => b.dias - a.dias);
+  return (
+    <Painel titulo="Pedidos recebidos e ainda não enviados" acoes={<span className="text-sm text-muted-foreground">{visiveis.length} pedido(s)</span>}>
+      <p className="mb-4 text-sm text-muted-foreground">Mostra pedidos cujo recebimento físico foi confirmado pelo Financeiro e que ainda não tiveram um novo envio registrado pelo setor.</p>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {[3, 5, 8, 10].map((dias) => <Button key={dias} size="sm" variant={limiteDias === dias ? "default" : "outline"} onClick={() => setLimiteDias(dias)}>Acima de {dias} dias</Button>)}
+      </div>
+      {visiveis.length === 0 ? <Vazio texto={`Nenhum pedido acima de ${limiteDias} dias sem novo envio.`} /> : (
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground"><tr><th className="pb-2">Pedido</th><th className="pb-2">Recebido de</th><th className="pb-2">Confirmado em</th><th className="pb-2">Tempo parado</th></tr></thead>
+          <tbody className="divide-y">{visiveis.map(({ pedido, dias }) => <tr key={pedido.id}><td className="py-3"><Num v={pedido.numero} /></td><td className="py-3">{SETOR_LABEL[pedido.setor_origem]}</td><td className="py-3 text-muted-foreground">{formatarData(pedido.resolvido_em)}</td><td className="py-3 font-semibold">{dias} dias</td></tr>)}</tbody>
+        </table></div>
+      )}
+    </Painel>
+  );
+}
+
 /* ---------------- Busca ---------------- */
 export function AbaBusca() {
+  const [modo, setModo] = useState<"numero" | "envio" | "recebimento">("numero");
   const [termo, setTermo] = useState("");
+  const [dataInicial, setDataInicial] = useState("");
+  const [dataFinal, setDataFinal] = useState("");
   const [buscado, setBuscado] = useState<string | null>(null);
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [carregando, setCarregando] = useState(false);
-
   async function buscar(e: React.FormEvent) {
-    e.preventDefault();
-    const n = limparNumero(termo);
-    if (!n) return;
-    setCarregando(true);
-    const { data, error } = await supabase.from("pedido_eventos").select("*").eq("numero", n).order("created_at", { ascending: false });
-    setCarregando(false);
-    if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    setEventos(data ?? []);
-    setBuscado(n);
+    e.preventDefault(); setCarregando(true);
+    try {
+      if (modo === "numero") {
+        const n = limparNumero(termo); if (!n) return;
+        const { data, error } = await supabase.from("pedido_eventos").select("*").eq("numero", n).order("created_at", { ascending: false });
+        if (error) throw error; setEventos(data ?? []); setBuscado(`Pedido ${n}`); return;
+      }
+      if (!dataInicial && !dataFinal) { toast.error("Informe pelo menos uma data para realizar a busca."); return; }
+      let inicio: string | null = null; let fim: string | null = null;
+      if (dataInicial) inicio = new Date(`${dataInicial}T00:00:00`).toISOString();
+      if (dataFinal) { const diaSeguinte = new Date(`${dataFinal}T00:00:00`); diaSeguinte.setDate(diaSeguinte.getDate() + 1); fim = diaSeguinte.toISOString(); }
+      const encontrados: Evento[] = [];
+      for (let pagina = 0; ; pagina++) {
+        let consulta = supabase.from("pedido_eventos").select("*").order("created_at", { ascending: false }).range(pagina * 1000, pagina * 1000 + 999);
+        if (inicio) consulta = consulta.gte("created_at", inicio);
+        if (fim) consulta = consulta.lt("created_at", fim);
+        const { data, error } = await consulta; if (error) throw error;
+        encontrados.push(...(data ?? [])); if (!data || data.length < 1000) break;
+      }
+      const filtrados = encontrados.filter((ev) => modo === "envio"
+        ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para")
+        : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado"));
+      setEventos(filtrados);
+      setBuscado(`${modo === "envio" ? "Envios" : "Recebimentos"} entre ${dataInicial || "início do histórico"} e ${dataFinal || "hoje"}`);
+    } catch (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e tente novamente."); console.error(error); }
+    finally { setCarregando(false); }
   }
-
   return (
-    <Painel titulo="Histórico completo do pedido">
-      <form onSubmit={buscar} className="flex max-w-md gap-2">
-        <Input className="font-mono" placeholder="Número do pedido" value={termo} onChange={(e) => setTermo(e.target.value)} />
-        <Button type="submit" disabled={carregando}><Search className="size-4" /> Buscar</Button>
+    <Painel titulo="Histórico e consulta de pedidos">
+      <form onSubmit={buscar} className="grid gap-3">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant={modo === "numero" ? "default" : "outline"} onClick={() => setModo("numero")}>Por número</Button>
+          <Button type="button" size="sm" variant={modo === "envio" ? "default" : "outline"} onClick={() => setModo("envio")}>Por data de envio</Button>
+          <Button type="button" size="sm" variant={modo === "recebimento" ? "default" : "outline"} onClick={() => setModo("recebimento")}>Por data de recebimento</Button>
+        </div>
+        {modo === "numero" ? <div className="flex max-w-md gap-2"><Input className="font-mono" placeholder="Número do pedido" value={termo} onChange={(e) => setTermo(e.target.value)} /><Button type="submit" disabled={carregando}><Search className="size-4" /> Buscar</Button></div> : (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="grid gap-1"><Label>Data inicial</Label><Input type="date" value={dataInicial} onChange={(e) => setDataInicial(e.target.value)} /></div>
+            <div className="grid gap-1"><Label>Data final</Label><Input type="date" value={dataFinal} onChange={(e) => setDataFinal(e.target.value)} /></div>
+            <Button type="submit" disabled={carregando}><Search className="size-4" /> {carregando ? "Buscando..." : "Buscar"}</Button>
+          </div>
+        )}
       </form>
-      {buscado !== null && (
-        eventos.length === 0 ? <Vazio texto={`Nenhum registro para o pedido ${buscado}.`} /> : (
-          <ol className="mt-6 border-l-2 border-border pl-5">
-            {eventos.map((ev) => (
-              <li key={ev.id} className="relative pb-5">
-                <span className="absolute -left-[27px] top-1 size-3 rounded-full bg-accent" />
-                <p className="text-sm font-medium">{ev.acao}</p>
-                {ev.detalhe && <p className="text-sm text-muted-foreground">{ev.detalhe}</p>}
-                <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {emailParaLogin(ev.usuario_email ?? "")}{ev.setor ? ` (${SETOR_LABEL[ev.setor]})` : ""}</p>
-              </li>
-            ))}
-          </ol>
-        )
-      )}
+      {buscado !== null && <><p className="mt-5 text-sm font-medium">{buscado} · {eventos.length} registro(s)</p>
+        {eventos.length === 0 ? <Vazio texto="Nenhum registro encontrado para os critérios informados." /> : (
+          <ol className="mt-4 border-l-2 border-border pl-5">{eventos.map((ev) => <li key={ev.id} className="relative pb-5">
+            <span className="absolute -left-[27px] top-1 size-3 rounded-full bg-accent" /><p className="text-sm font-medium">{ev.acao} · Pedido {ev.numero}</p>
+            {ev.detalhe && <p className="text-sm text-muted-foreground">{ev.detalhe}</p>}
+            <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {emailParaLogin(ev.usuario_email ?? "")}{ev.setor ? ` (${SETOR_LABEL[ev.setor]})` : ""}</p>
+          </li>)}</ol>
+        )}
+      </>}
     </Painel>
   );
 }

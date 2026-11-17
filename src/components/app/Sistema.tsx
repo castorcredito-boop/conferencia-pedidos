@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SETOR_LABEL, type Pedido, type Setor } from "@/lib/pedidos";
-import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros } from "./Abas";
+import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros, AbaPendentesFinanceiro } from "./Abas";
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
 import { emailParaLogin } from "@/lib/login";
@@ -25,28 +25,45 @@ export function Sistema({ session }: { session: Session }) {
   });
 
   const pedidos = useQuery({
-    queryKey: ["pedidos"],
-    enabled: !!perfil.data?.setor && !perfil.data?.trocar,
-    refetchInterval: 10000,
-    refetchOnWindowFocus: true,
+    queryKey: ["pedidos"], enabled: !!perfil.data?.setor && !perfil.data?.trocar,
+    refetchInterval: 10000, refetchOnWindowFocus: true,
     queryFn: async () => {
-     // DEPOIS (novo):
-      // Início do dia de ontem (00:00) no fuso local: traz hoje e ontem
-      const ontem = new Date();
-      ontem.setDate(ontem.getDate() - 1);
-      ontem.setHours(0, 0, 0, 0);
+      const ontem = new Date(); ontem.setDate(ontem.getDate() - 1); ontem.setHours(0, 0, 0, 0);
       const desde = ontem.toISOString();
+      const { data, error } = await supabase.from("pedidos").select("*").is("excluido_em", null)
+        .or(`status.neq.confirmado,and(status.eq.confirmado,updated_at.gte.${desde})`).order("seq", { ascending: true });
+      if (error) throw error; return (data as Pedido[]) ?? [];
+    },
+  });
 
-      // Busca tudo que está em andamento + confirmados de hoje e ontem
-      const { data, error } = await supabase
-        .from("pedidos")
-        .select("*")
-        .is("excluido_em", null)
-        .or(`status.neq.confirmado,and(status.eq.confirmado,updated_at.gte.${desde})`)
-        .order("seq", { ascending: true });
-
-      if (error) throw error;
-      return (data as Pedido[]) ?? [];
+  const controleFinanceiro = useQuery({
+    queryKey: ["controle-financeiro"],
+    enabled: perfil.data?.setor === "FINANCEIRO" && !perfil.data?.trocar,
+    refetchInterval: 30000, refetchOnWindowFocus: true,
+    queryFn: async () => {
+      const recebidos: Pedido[] = [];
+      for (let inicio = 0; ; inicio += 1000) {
+        const { data, error } = await supabase.from("pedidos").select("*")
+          .eq("setor_destino", "FINANCEIRO").eq("status", "confirmado")
+          .is("excluido_em", null).not("resolvido_em", "is", null)
+          .lt("resolvido_em", new Date(Date.now() - 3 * 86400000).toISOString())
+          .order("resolvido_em", { ascending: true }).range(inicio, inicio + 999);
+        if (error) throw error; recebidos.push(...((data ?? []) as Pedido[]));
+        if (!data || data.length < 1000) break;
+      }
+      const numeros = [...new Set(recebidos.map((p) => p.numero))];
+      const envios: { numero: string; created_at: string }[] = [];
+      for (let i = 0; i < numeros.length; i += 100) {
+        const { data, error } = await supabase.from("pedidos").select("numero,created_at")
+          .eq("setor_origem", "FINANCEIRO").is("excluido_em", null).in("numero", numeros.slice(i, i + 100));
+        if (error) throw error; envios.push(...(data ?? []));
+      }
+      const datasEnvio = new Map<string, string[]>();
+      for (const envio of envios) { const datas = datasEnvio.get(envio.numero) ?? []; datas.push(envio.created_at); datasEnvio.set(envio.numero, datas); }
+      return recebidos.filter((p) => {
+        const recebidoEm = p.resolvido_em ?? p.created_at;
+        return !(datasEnvio.get(p.numero) ?? []).some((data) => data > recebidoEm);
+      });
     },
   });
 
@@ -55,6 +72,7 @@ export function Sistema({ session }: { session: Session }) {
       .channel("pedidos-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "pedidos" }, () => {
         qc.invalidateQueries({ queryKey: ["pedidos"] });
+        qc.invalidateQueries({ queryKey: ["controle-financeiro"] });
       })
       .subscribe();
     return () => {
@@ -131,9 +149,12 @@ export function Sistema({ session }: { session: Session }) {
               <FileText className="size-5" />
             </div>
             <div>
-              <p className="text-sm font-semibold leading-tight">Conferência de Pedidos</p>
-              <p className="text-xs text-muted-foreground">
-                Setor <span className="font-medium text-foreground">{SETOR_LABEL[setor]}</span> · {emailParaLogin(session.user.email ?? "")}
+              <p className="text-base font-bold leading-tight">Conferência de Pedidos</p>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <span>Setor</span>
+                <span className="rounded-md bg-primary/10 px-2 py-0.5 text-sm font-bold text-primary">{SETOR_LABEL[setor]}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-xs">{emailParaLogin(session.user.email ?? "")}</span>
               </p>
             </div>
           </div>
@@ -160,6 +181,7 @@ export function Sistema({ session }: { session: Session }) {
             <TabsTrigger value="devolvidos">Devolvidos ({devolvidos.length})</TabsTrigger>
             <TabsTrigger value="busca">Buscar pedido</TabsTrigger>
             <TabsTrigger value="registros">Registros</TabsTrigger>
+            {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro">Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
             {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
           </TabsList>
           <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
@@ -167,6 +189,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="devolvidos"><AbaDevolvidos pedidos={devolvidos} /></TabsContent>
           <TabsContent value="busca"><AbaBusca /></TabsContent>
           <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
+          {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} /></TabsContent>}
           {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
         </Tabs>
       </main>

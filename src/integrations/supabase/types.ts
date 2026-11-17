@@ -184,7 +184,7 @@ export type Database = {
       sou_admin: { Args: never; Returns: boolean }
     }
     Enums: {
-      setor: "FINANCEIRO" | "COMERCIAL" | "LOGISTICA"
+      setor: "FINANCEIRO" | "COMERCIAL" | "LOGISTICA" | "ESTOFADOS"
       status_pedido: "aguardando" | "confirmado" | "devolvido"
     }
     CompositeTypes: {

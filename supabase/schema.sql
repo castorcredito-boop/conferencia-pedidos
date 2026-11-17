@@ -5,7 +5,7 @@
 -- ============================================================================
 
 -- ---------- Tipos ----------
-create type public.setor as enum ('FINANCEIRO','COMERCIAL','LOGISTICA');
+create type public.setor as enum ('FINANCEIRO','COMERCIAL','LOGISTICA','ESTOFADOS');
 create type public.status_pedido as enum ('aguardando','confirmado','devolvido');
 
 -- ---------- Perfis (criados automaticamente no primeiro login) ----------
