@@ -363,6 +363,78 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
 }
 
 
+
+/* ---------------- Classificação de pedidos legados ---------------- */
+export function AbaClassificarEmpresas({ pedidos }: { pedidos: Pedido[] }) {
+  const qc = useQueryClient();
+  const [selecoes, setSelecoes] = useState<Record<string, EmpresaCodigo | "">>({});
+  const [salvando, setSalvando] = useState<string | null>(null);
+  const pendentes = pedidos
+    .filter((p) => !p.empresa_codigo && p.status !== "confirmado" && !p.excluido_em)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  async function classificar(p: Pedido) {
+    const codigo = selecoes[p.id];
+    if (!codigo) { toast.error("Selecione a empresa correta do pedido."); return; }
+    setSalvando(p.id);
+    const { error } = await supabase.rpc("classificar_empresa_pedido", {
+      p_pedido_id: p.id,
+      p_empresa_codigo: codigo,
+    });
+    setSalvando(null);
+    if (error) {
+      toast.error(error.message || "Não foi possível classificar o pedido.");
+      return;
+    }
+    toast.success(`Pedido ${p.numero} classificado como ${empresaLabel(codigo)}. O histórico também foi associado à empresa.`);
+    setSelecoes((atual) => {
+      const nova = { ...atual };
+      delete nova[p.id];
+      return nova;
+    });
+    qc.invalidateQueries({ queryKey: ["pedidos"] });
+  }
+
+  return (
+    <Painel titulo={`Pedidos antigos sem empresa (${pendentes.length})`}>
+      <p className="mb-4 text-sm text-muted-foreground">
+        Classifique somente quando conseguir confirmar a empresa na origem do pedido. Essa ação identifica também os eventos anteriores no histórico e não altera número, setor ou status.
+      </p>
+      {pendentes.length === 0 ? <Vazio texto="Não há pedidos antigos em aberto aguardando identificação." /> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
+              <tr><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Enviado em</th><th className="pb-2">Empresa correta</th><th /></tr>
+            </thead>
+            <tbody className="divide-y">
+              {pendentes.map((p) => (
+                <tr key={p.id}>
+                  <td className="py-3"><Num v={p.numero} /></td>
+                  <td className="py-3">{SETOR_LABEL[p.setor_origem]} → {SETOR_LABEL[p.setor_destino]}</td>
+                  <td className="py-3 text-xs text-muted-foreground">{formatarData(p.created_at)}</td>
+                  <td className="py-3">
+                    <Select value={selecoes[p.id] ?? ""} onValueChange={(v) => setSelecoes((atual) => ({ ...atual, [p.id]: v as EmpresaCodigo }))}>
+                      <SelectTrigger className="min-w-44"><SelectValue placeholder="Selecione a empresa" /></SelectTrigger>
+                      <SelectContent>
+                        {EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </td>
+                  <td className="py-3 text-right">
+                    <Button size="sm" disabled={!selecoes[p.id] || salvando === p.id} onClick={() => classificar(p)}>
+                      {salvando === p.id ? "Salvando..." : "Classificar"}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Painel>
+  );
+}
+
 /* ---------------- Controle de pedidos recebidos pelo Financeiro ---------------- */
 export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
   const [filtroPrazo, setFiltroPrazo] = useState<FiltroPrazoFinanceiro>(3);
