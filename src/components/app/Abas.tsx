@@ -12,8 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  SETORES, SETOR_LABEL, STATUS_LABEL, exportarCsv, formatarData, limparNumero, parseLote, estaNoFiltroPrazo,
-  type Evento, type Pedido, type Setor, type StatusPedido, type FiltroPrazoFinanceiro,
+  SETORES, SETOR_LABEL, STATUS_LABEL, EMPRESAS, empresaLabel, exportarCsv, formatarData, limparNumero, parseLote, estaNoFiltroPrazo,
+  type Evento, type Pedido, type Setor, type StatusPedido, type FiltroPrazoFinanceiro, type EmpresaCodigo,
 } from "@/lib/pedidos";
 import { emBlocos, LIMITE_LOTE, emailParaLogin } from "@/lib/login";
 
@@ -48,6 +48,7 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
   const qc = useQueryClient();
   const destinos = SETORES.filter((s) => s !== setor);
   const [destino, setDestino] = useState<Setor>(destinos[0] ?? "COMERCIAL");
+  const [empresaCodigo, setEmpresaCodigo] = useState<EmpresaCodigo | "">("");
   const [lote, setLote] = useState("");
   const [obs, setObs] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -55,35 +56,51 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
   const numeros = parseLote(lote);
 
   async function enviar() {
+    if (!empresaCodigo) { toast.error("Selecione a empresa dos pedidos antes de enviar."); return; }
     if (!numeros.length) return;
     if (numeros.length > LIMITE_LOTE) { toast.error(`Envie no máximo ${LIMITE_LOTE} pedidos por vez. Você colou ${numeros.length}.`); return; }
     setSucesso(false);
     setEnviando(true);
     try {
       // Descobre quais já estão em aberto nesse setor (em blocos, para não estourar o tamanho da consulta)
-      const abertos = new Set<string>();
+      const abertosEmpresa = new Set<string>();
+      const antigosSemEmpresa = new Set<string>();
       for (const bloco of emBlocos(numeros, 150)) {
-        const { data, error } = await supabase.from("pedidos").select("numero")
-          .eq("setor_destino", destino).neq("status", "confirmado").is("excluido_em", null).in("numero", bloco);
+        const { data, error } = await supabase.from("pedidos").select("numero,empresa_codigo")
+          .eq("setor_destino", destino).neq("status", "confirmado").is("excluido_em", null)
+          .or(`empresa_codigo.eq.${empresaCodigo},empresa_codigo.is.null`).in("numero", bloco);
         if (error) throw error;
-        data.forEach((d) => abertos.add(d.numero));
+        data.forEach((d) => {
+          if (d.empresa_codigo === null) antigosSemEmpresa.add(d.numero);
+          else if (d.empresa_codigo === empresaCodigo) abertosEmpresa.add(d.numero);
+        });
       }
-      const novos = numeros.filter((n) => !abertos.has(n));
+      const bloqueados = new Set([...abertosEmpresa, ...antigosSemEmpresa]);
+      const novos = numeros.filter((n) => !bloqueados.has(n));
       let ok = 0;
       // Insere em blocos, na ordem digitada (a coluna seq guarda essa ordem)
       for (const bloco of emBlocos(novos, 100)) {
         const { error } = await supabase.from("pedidos").insert(bloco.map((numero) => ({
-          numero, setor_origem: setor, setor_destino: destino, observacao: obs.trim() || null, criado_por_email: email,
+          numero, empresa_codigo: empresaCodigo, setor_origem: setor, setor_destino: destino, observacao: obs.trim() || null, criado_por_email: email,
         })));
         if (error) throw error;
         ok += bloco.length;
       }
       if (ok) setSucesso(true);
       if (ok) toast.success("Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.", { duration: 10000 });
-      if (abertos.size) toast.warning(`Já estavam em aberto nesse setor (não reenviados): ${[...abertos].join(", ")}`, { duration: 10000 });
-      setLote(""); setObs("");
+      if (abertosEmpresa.size) toast.warning(`Já estavam em aberto para ${empresaLabel(empresaCodigo)} nesse setor: ${[...abertosEmpresa].join(", ")}`, { duration: 10000 });
+      if (antigosSemEmpresa.size) toast.warning(`Há pedidos antigos sem empresa informada. Não foram reenviados para evitar duplicidade: ${[...antigosSemEmpresa].join(", ")}. Identifique esses registros antes de tentar novamente.`, { duration: 12000 });
+      if (bloqueados.size) setLote([...bloqueados].join("\n"));
+      else { setLote(""); setObs(""); }
     } catch (e) {
-      toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
+      const erro = e as { code?: string; message?: string };
+      if (erro.message?.includes("pedido antigo sem empresa")) {
+        toast.error("Há um pedido antigo sem empresa informada com esse número e destino. O administrador precisa classificá-lo antes do novo envio.");
+      } else if (erro.code === "23505") {
+        toast.error("Um ou mais pedidos dessa empresa já estão ativos no setor de destino. Confira a lista antes de reenviar.");
+      } else {
+        toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
+      }
       console.error(e);
     } finally {
       setEnviando(false);
@@ -96,6 +113,13 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
       <Painel titulo="Enviar novos pedidos">
         {sucesso && <p role="status" className="mb-4 border-l-4 border-success bg-muted p-3 text-sm text-foreground">Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.</p>}
         <div className="grid gap-4">
+          <div className="grid gap-2">
+            <Label>Empresa dos pedidos</Label>
+            <Select value={empresaCodigo} onValueChange={(v) => setEmpresaCodigo(v as EmpresaCodigo)}>
+              <SelectTrigger><SelectValue placeholder="Selecione a empresa" /></SelectTrigger>
+              <SelectContent>{EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
           <div className="grid gap-2">
             <Label>Setor de destino</Label>
             <Select value={destino} onValueChange={(v) => setDestino(v as Setor)}>
@@ -114,7 +138,7 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
             <Label>Observação (opcional)</Label>
             <Input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Vale para todos os pedidos do lote" />
           </div>
-          <Button onClick={enviar} disabled={!numeros.length || enviando}>
+          <Button onClick={enviar} disabled={!empresaCodigo || !numeros.length || enviando}>
             <Send className="size-4" /> {enviando ? "Enviando..." : `Enviar ${numeros.length || ""} pedido(s)`}
           </Button>
         </div>
@@ -124,7 +148,7 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
           <ul className="divide-y">
             {pendentes.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <div><Num v={p.numero} /> <span className="text-muted-foreground">→ {SETOR_LABEL[p.setor_destino]}</span></div>
+                <div><span className="mr-2 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</span><Num v={p.numero} /> <span className="text-muted-foreground">→ {SETOR_LABEL[p.setor_destino]}</span></div>
                 <span className="text-xs text-muted-foreground">{formatarData(p.updated_at)}</span>
               </li>
             ))}
@@ -145,26 +169,36 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
   const [ocupado, setOcupado] = useState(false);
   const outros = SETORES.filter((s) => s !== setor);
   const [extraNum, setExtraNum] = useState("");
+  const [extraEmpresa, setExtraEmpresa] = useState<EmpresaCodigo | "">("");
   const [extraDe, setExtraDe] = useState<Setor>(outros[0] ?? "COMERCIAL");
   const [extraObs, setExtraObs] = useState("");
 
   async function registrarExtra() {
     const numero = limparNumero(extraNum);
     if (!numero) return;
+    if (!extraEmpresa) { toast.error("Selecione a empresa do pedido físico."); return; }
     setOcupado(true);
     const { error } = await supabase.from("pedidos").insert({
-      numero, setor_origem: setor, setor_destino: extraDe, divergencia: true, criado_por_email: email,
+      numero, empresa_codigo: extraEmpresa, setor_origem: setor, setor_destino: extraDe, divergencia: true, criado_por_email: email,
       observacao: extraObs.trim() || "Pedido físico recebido sem estar na relação",
     });
     setOcupado(false);
-    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${numero} enviado para ${SETOR_LABEL[extraDe]} confirmar o envio.`);
-    setExtraNum(""); setExtraObs("");
+    if (error) {
+      toast.error(error.code === "23505"
+        ? `O pedido ${numero} da ${empresaLabel(extraEmpresa)} já está em aberto nesse setor.`
+        : error.message?.includes("pedido antigo sem empresa")
+          ? "Existe um pedido antigo sem empresa informada com esse número e destino. Peça ao administrador para classificá-lo."
+          : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente.");
+      return;
+    }
+    toast.success(`Pedido ${numero} (${empresaLabel(extraEmpresa)}) enviado para ${SETOR_LABEL[extraDe]} confirmar o envio.`);
+    setExtraNum(""); setExtraObs(""); setExtraEmpresa("");
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
 
   const visiveis = pedidos.filter((p) => p.numero.includes(limparNumero(filtro)));
-  const todos = visiveis.length > 0 && visiveis.every((p) => sel.has(p.id));
+  const selecionaveis = visiveis.filter((p) => !!p.empresa_codigo);
+  const todos = selecionaveis.length > 0 && selecionaveis.every((p) => sel.has(p.id));
 
   function alternar(id: string) {
     const n = new Set(sel);
@@ -202,7 +236,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       .eq("id", devolver.id);
     setOcupado(false);
     if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${devolver.numero} devolvido.`);
+    toast.success(`Pedido ${devolver.numero} (${empresaLabel(devolver.empresa_codigo)}) devolvido.`);
     setDevolver(null); setMotivo("");
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
@@ -225,23 +259,23 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="w-8 pb-2"><Checkbox checked={todos} onCheckedChange={() => setSel(todos ? new Set() : new Set(visiveis.map((p) => p.id)))} /></th>
+                <th className="w-8 pb-2"><Checkbox disabled={!selecionaveis.length} checked={todos} onCheckedChange={() => setSel(todos ? new Set() : new Set(selecionaveis.map((p) => p.id)))} /></th>
                 <th className="pb-2">Pedido</th><th className="pb-2">De</th><th className="pb-2">Enviado</th><th className="pb-2">Observação</th><th />
               </tr>
             </thead>
             <tbody className="divide-y">
               {visiveis.map((p) => (
                 <tr key={p.id} className="align-top">
-                  <td className="py-2"><Checkbox checked={sel.has(p.id)} onCheckedChange={() => alternar(p.id)} /></td>
-                  <td className="py-2"><Num v={p.numero} />{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
+                  <td className="py-2"><Checkbox disabled={!p.empresa_codigo} checked={sel.has(p.id)} onCheckedChange={() => alternar(p.id)} /></td>
+                  <td className="py-2"><div className="mb-1 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</div><Num v={p.numero} />{!p.empresa_codigo && <><Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge><p className="mt-1 text-xs text-muted-foreground">O administrador precisa identificar a empresa antes da conferência.</p></>}{p.divergencia && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Confirmar envio</Badge>}</td>
                   <td className="py-2">{SETOR_LABEL[p.setor_origem]}{p.divergencia && <p className="text-xs text-muted-foreground">recebeu o físico sem relação — vocês enviaram?</p>}</td>
                   <td className="py-2 text-xs text-muted-foreground">{formatarData(p.updated_at)}<br />{emailParaLogin(p.criado_por_email ?? "")}</td>
                   <td className="max-w-xs py-2 text-muted-foreground">{p.observacao}</td>
                   <td className="py-2 text-right">
                     {!p.divergencia && (
-                      <Button size="sm" variant="ghost" onClick={() => { setDevolver(p); setMotivo("Pedido não veio no físico (faltou)"); }}><PackageX className="size-4" /> Faltou</Button>
+                      <Button size="sm" variant="ghost" disabled={!p.empresa_codigo || ocupado} onClick={() => { setDevolver(p); setMotivo("Pedido não veio no físico (faltou)"); }}><PackageX className="size-4" /> Faltou</Button>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => { setDevolver(p); setMotivo(p.divergencia ? "Não enviamos este pedido" : ""); }}><Undo2 className="size-4" /> {p.divergencia ? "Não enviei" : "Devolver"}</Button>
+                    <Button size="sm" variant="ghost" disabled={!p.empresa_codigo || ocupado} onClick={() => { setDevolver(p); setMotivo(p.divergencia ? "Não enviamos este pedido" : ""); }}><Undo2 className="size-4" /> {p.divergencia ? "Não enviei" : "Devolver"}</Button>
                   </td>
                 </tr>
               ))}
@@ -251,7 +285,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       )}
       <Dialog open={!!devolver} onOpenChange={(o) => !o && setDevolver(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Devolver pedido {devolver?.numero}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Devolver pedido {devolver?.numero} · {empresaLabel(devolver?.empresa_codigo)}</DialogTitle></DialogHeader>
           <Textarea autoFocus rows={4} placeholder="Motivo da devolução" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setDevolver(null)}>Cancelar</Button>
@@ -261,8 +295,14 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       </Dialog>
     </Painel>
     <Painel titulo="Chegou um pedido físico que não está na relação?">
-      <div className="grid gap-3 md:grid-cols-[10rem_12rem_1fr_auto] md:items-end">
+      <div className="grid gap-3 md:grid-cols-[10rem_13rem_12rem_1fr_auto] md:items-end">
         <div className="grid gap-2"><Label>Nº do pedido</Label><Input className="font-mono" value={extraNum} onChange={(e) => setExtraNum(e.target.value)} /></div>
+        <div className="grid gap-2"><Label>Empresa do pedido</Label>
+          <Select value={extraEmpresa} onValueChange={(v) => setExtraEmpresa(v as EmpresaCodigo)}>
+            <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+            <SelectContent>{EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
         <div className="grid gap-2"><Label>Veio de</Label>
           <Select value={extraDe} onValueChange={(v) => setExtraDe(v as Setor)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
@@ -270,7 +310,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
           </Select>
         </div>
         <div className="grid gap-2"><Label>Observação (opcional)</Label><Input value={extraObs} onChange={(e) => setExtraObs(e.target.value)} /></div>
-        <Button onClick={registrarExtra} disabled={!limparNumero(extraNum) || ocupado}><PackagePlus className="size-4" /> Registrar</Button>
+        <Button onClick={registrarExtra} disabled={!limparNumero(extraNum) || !extraEmpresa || ocupado}><PackagePlus className="size-4" /> Registrar</Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">O setor que enviou recebe o pedido na conferência dele. Ao confirmar, fica registrado como enviado e recebido.</p>
     </Painel>
@@ -290,8 +330,8 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
     const { error } = await supabase.from("pedidos")
       .update({ numero, status: "aguardando", observacao: obs[p.id]?.trim() || p.observacao, resolvido_em: null, resolvido_por_email: null })
       .eq("id", p.id);
-    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${numero} reenviado para ${SETOR_LABEL[p.setor_destino]}.`);
+    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} da ${empresaLabel(p.empresa_codigo)} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
+    toast.success(`Pedido ${numero} (${empresaLabel(p.empresa_codigo)}) reenviado para ${SETOR_LABEL[p.setor_destino]}.`);
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
 
@@ -299,7 +339,7 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
     if (!excluir) return;
     const { error } = await supabase.from("pedidos").update({ excluido_em: new Date().toISOString() }).eq("id", excluir.id);
     if (error) { toast.error("Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
-    toast.success(`Pedido ${excluir.numero} excluído.`);
+    toast.success(`Pedido ${excluir.numero} (${empresaLabel(excluir.empresa_codigo)}) excluído.`);
     setExcluir(null);
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
@@ -311,14 +351,14 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
           {pedidos.map((p) => (
             <li key={p.id} className="rounded-md border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><Num v={p.numero} /> <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {emailParaLogin(p.resolvido_por_email ?? "")} · {formatarData(p.resolvido_em)}</span></div>
+                <div><span className="mr-2 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</span><Num v={p.numero} /> {!p.empresa_codigo && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge>} <span className="text-sm text-muted-foreground">devolvido por {SETOR_LABEL[p.setor_destino]} · {emailParaLogin(p.resolvido_por_email ?? "")} · {formatarData(p.resolvido_em)}</span></div>
               </div>
               <p className="mt-2 rounded bg-muted px-3 py-2 text-sm"><span className="font-medium">Motivo:</span> {p.devolutiva}</p>
               <div className="mt-3 grid gap-2 md:grid-cols-[11rem_1fr_auto_auto]">
                 <Input className="font-mono" placeholder={`Nº correto (${p.numero})`} value={num[p.id] ?? ""} onChange={(e) => setNum({ ...num, [p.id]: e.target.value })} />
                 <Input placeholder="Nova observação (opcional)" value={obs[p.id] ?? ""} onChange={(e) => setObs({ ...obs, [p.id]: e.target.value })} />
-                <Button onClick={() => reenviar(p)}><RotateCcw className="size-4" /> {limparNumero(num[p.id] ?? "") && limparNumero(num[p.id] ?? "") !== p.numero ? "Alterar e reenviar" : "Reenviar"}</Button>
-                <Button variant="outline" onClick={() => setExcluir(p)}><Trash2 className="size-4" /> Excluir</Button>
+                <Button disabled={!p.empresa_codigo} title={!p.empresa_codigo ? "Aguardando classificação da empresa pelo administrador" : undefined} onClick={() => reenviar(p)}><RotateCcw className="size-4" /> {limparNumero(num[p.id] ?? "") && limparNumero(num[p.id] ?? "") !== p.numero ? "Alterar e reenviar" : "Reenviar"}</Button>
+                <Button variant="outline" disabled={!p.empresa_codigo} title={!p.empresa_codigo ? "Aguardando classificação da empresa pelo administrador" : undefined} onClick={() => setExcluir(p)}><Trash2 className="size-4" /> Excluir</Button>
               </div>
             </li>
           ))}
@@ -326,7 +366,7 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
       )}
       <Dialog open={!!excluir} onOpenChange={(o) => !o && setExcluir(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Excluir pedido {excluir?.numero}?</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Excluir pedido {excluir?.numero} · {empresaLabel(excluir?.empresa_codigo)}?</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">Ele sai das listas, mas continua no histórico da busca.</p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setExcluir(null)}>Cancelar</Button>
@@ -338,6 +378,79 @@ export function AbaDevolvidos({ pedidos }: { pedidos: Pedido[] }) {
   );
 }
 
+
+
+/* ---------------- Classificação de pedidos legados ---------------- */
+export function AbaClassificarEmpresas({ pedidos }: { pedidos: Pedido[] }) {
+  const qc = useQueryClient();
+  const [selecoes, setSelecoes] = useState<Record<string, EmpresaCodigo | "">>({});
+  const [salvando, setSalvando] = useState<string | null>(null);
+  const pendentes = pedidos
+    .filter((p) => !p.empresa_codigo && p.status !== "confirmado" && !p.excluido_em)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  async function classificar(p: Pedido) {
+    const codigo = selecoes[p.id];
+    if (!codigo) { toast.error("Selecione a empresa correta do pedido."); return; }
+    setSalvando(p.id);
+    const { error } = await supabase.rpc("classificar_empresa_pedido", {
+      p_pedido_id: p.id,
+      p_empresa_codigo: codigo,
+    });
+    setSalvando(null);
+    if (error) {
+      toast.error(error.message || "Não foi possível classificar o pedido.");
+      return;
+    }
+    toast.success(`Pedido ${p.numero} classificado como ${empresaLabel(codigo)}. O histórico também foi associado à empresa.`);
+    setSelecoes((atual) => {
+      const nova = { ...atual };
+      delete nova[p.id];
+      return nova;
+    });
+    qc.invalidateQueries({ queryKey: ["pedidos"] });
+    qc.invalidateQueries({ queryKey: ["pedidos-antigos-sem-empresa"] });
+  }
+
+  return (
+    <Painel titulo={`Pedidos antigos sem empresa (${pendentes.length})`}>
+      <p className="mb-4 text-sm text-muted-foreground">
+        Classifique somente quando conseguir confirmar a empresa na origem do pedido. Essa ação identifica também os eventos anteriores no histórico e não altera número, setor ou status.
+      </p>
+      {pendentes.length === 0 ? <Vazio texto="Não há pedidos antigos em aberto aguardando identificação." /> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
+              <tr><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Enviado em</th><th className="pb-2">Empresa correta</th><th /></tr>
+            </thead>
+            <tbody className="divide-y">
+              {pendentes.map((p) => (
+                <tr key={p.id}>
+                  <td className="py-3"><Num v={p.numero} /> {!p.empresa_codigo && <Badge className="ml-2 border-0 bg-warning text-warning-foreground">Aguardando empresa</Badge>}</td>
+                  <td className="py-3">{SETOR_LABEL[p.setor_origem]} → {SETOR_LABEL[p.setor_destino]}</td>
+                  <td className="py-3 text-xs text-muted-foreground">{formatarData(p.created_at)}</td>
+                  <td className="py-3">
+                    <Select value={selecoes[p.id] ?? ""} onValueChange={(v) => setSelecoes((atual) => ({ ...atual, [p.id]: v as EmpresaCodigo }))}>
+                      <SelectTrigger className="min-w-44"><SelectValue placeholder="Selecione a empresa" /></SelectTrigger>
+                      <SelectContent>
+                        {EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </td>
+                  <td className="py-3 text-right">
+                    <Button size="sm" disabled={!selecoes[p.id] || salvando === p.id} onClick={() => classificar(p)}>
+                      {salvando === p.id ? "Salvando..." : "Classificar"}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Painel>
+  );
+}
 
 /* ---------------- Controle de pedidos recebidos pelo Financeiro ---------------- */
 export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
@@ -377,11 +490,12 @@ export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="pb-2">Pedido</th><th className="pb-2">Recebido de</th><th className="pb-2">Confirmado em</th><th className="pb-2">Tempo parado</th></tr>
+              <tr><th className="pb-2">Empresa</th><th className="pb-2">Pedido</th><th className="pb-2">Recebido de</th><th className="pb-2">Confirmado em</th><th className="pb-2">Tempo parado</th></tr>
             </thead>
             <tbody className="divide-y">
               {visiveis.map(({ pedido, dias }) => (
                 <tr key={pedido.id}>
+                  <td className="py-3 font-medium">{empresaLabel(pedido.empresa_codigo)}</td>
                   <td className="py-3"><Num v={pedido.numero} /></td>
                   <td className="py-3">{SETOR_LABEL[pedido.setor_origem]}</td>
                   <td className="py-3 text-muted-foreground">{formatarData(pedido.resolvido_em)}</td>
@@ -401,7 +515,8 @@ export function AbaBusca() {
   const [modo, setModo] = useState<"numero" | "envio" | "recebimento">("numero");
   const [termo, setTermo] = useState("");
   const [dataDia, setDataDia] = useState("");
-  const [buscado, setBuscado] = useState<string | null>(null);
+  const [empresaFiltro, setEmpresaFiltro] = useState<"todas" | EmpresaCodigo | "sem_empresa">("todas");
+  const [buscado, setBuscado = useState<string | null>(null);
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [carregando, setCarregando] = useState(false);
 
@@ -412,8 +527,10 @@ export function AbaBusca() {
       if (modo === "numero") {
         const n = limparNumero(termo);
         if (!n) return;
-        const { data, error } = await supabase.from("pedido_eventos").select("*")
-          .eq("numero", n).order("created_at", { ascending: false });
+        let consulta = supabase.from("pedido_eventos").select("*").eq("numero", n);
+        if (empresaFiltro === "sem_empresa") consulta = consulta.is("empresa_codigo", null);
+        else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
+        const { data, error } = await consulta.order("created_at", { ascending: false });
         if (error) throw error;
         setEventos(data ?? []);
         setBuscado(`Pedido ${n}`);
@@ -434,9 +551,11 @@ export function AbaBusca() {
 
       const encontrados: Evento[] = [];
       for (let pagina = 0; ; pagina++) {
-        const { data, error } = await supabase.from("pedido_eventos").select("*")
-          .gte("created_at", inicio).lt("created_at", fim)
-          .order("created_at", { ascending: false })
+        let consulta = supabase.from("pedido_eventos").select("*")
+          .gte("created_at", inicio).lt("created_at", fim);
+        if (empresaFiltro === "sem_empresa") consulta = consulta.is("empresa_codigo", null);
+        else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
+        const { data, error } = await consulta.order("created_at", { ascending: false })
           .range(pagina * 1000, pagina * 1000 + 999);
         if (error) throw error;
         encontrados.push(...(data ?? []));
@@ -460,6 +579,14 @@ export function AbaBusca() {
     <Painel titulo="Histórico e consulta de pedidos">
       <form onSubmit={buscar} className="grid gap-3">
         <div className="flex flex-wrap gap-2">
+          <Select value={empresaFiltro} onValueChange={(v) => setEmpresaFiltro(v as typeof empresaFiltro)}>
+            <SelectTrigger className="h-9 w-52"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todas">Todas as empresas</SelectItem>
+              {EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}
+              <SelectItem value="sem_empresa">Empresa não informada</SelectItem>
+            </SelectContent>
+          </Select>
           <Button type="button" size="sm" variant={modo === "numero" ? "default" : "outline"} onClick={() => setModo("numero")}>Por número</Button>
           <Button type="button" size="sm" variant={modo === "envio" ? "default" : "outline"} onClick={() => setModo("envio")}>Por data de envio</Button>
           <Button type="button" size="sm" variant={modo === "recebimento" ? "default" : "outline"} onClick={() => setModo("recebimento")}>Por data de recebimento</Button>
@@ -489,7 +616,7 @@ export function AbaBusca() {
               {eventos.map((ev) => (
                 <li key={ev.id} className="relative pb-5">
                   <span className="absolute -left-[27px] top-1 size-3 rounded-full bg-accent" />
-                  <p className="text-sm font-medium">{ev.acao} · Pedido {ev.numero}</p>
+                  <p className="text-sm font-medium">{empresaLabel(ev.empresa_codigo)} · {ev.acao} · Pedido {ev.numero}</p>
                   {ev.detalhe && <p className="text-sm text-muted-foreground">{ev.detalhe}</p>}
                   <p className="text-xs text-muted-foreground">{formatarData(ev.created_at)} · {emailParaLogin(ev.usuario_email ?? "")}{ev.setor ? ` (${SETOR_LABEL[ev.setor]})` : ""}</p>
                 </li>
@@ -554,11 +681,12 @@ export function AbaRegistros({ pedidos, setor }: { pedidos: Pedido[]; setor: Set
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Status</th><th className="pb-2">Atualizado</th><th className="pb-2">Detalhe</th></tr>
+              <tr><th className="pb-2">Empresa</th><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Status</th><th className="pb-2">Atualizado</th><th className="pb-2">Detalhe</th></tr>
             </thead>
             <tbody className="divide-y">
               {[...visiveis].reverse().slice(0, 500).map((p) => (
                 <tr key={p.id} className="align-top">
+                  <td className="py-2 font-medium">{empresaLabel(p.empresa_codigo)}</td>
                   <td className="py-2"><Num v={p.numero} /></td>
                   <td className="py-2">{SETOR_LABEL[p.setor_origem]} → {SETOR_LABEL[p.setor_destino]}</td>
                   <td className="py-2"><StatusBadge status={p.status} /></td>

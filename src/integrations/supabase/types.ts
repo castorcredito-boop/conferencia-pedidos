@@ -55,6 +55,7 @@ export type Database = {
           acao: string
           created_at: string
           detalhe: string | null
+          empresa_codigo: string | null
           id: string
           numero: string
           pedido_id: string
@@ -65,6 +66,7 @@ export type Database = {
           acao: string
           created_at?: string
           detalhe?: string | null
+          empresa_codigo?: string | null
           id?: string
           numero: string
           pedido_id: string
@@ -75,6 +77,7 @@ export type Database = {
           acao?: string
           created_at?: string
           detalhe?: string | null
+          empresa_codigo?: string | null
           id?: string
           numero?: string
           pedido_id?: string
@@ -97,6 +100,7 @@ export type Database = {
           criado_por: string
           criado_por_email: string | null
           devolutiva: string | null
+          empresa_codigo: string | null
           divergencia: boolean
           excluido_em: string | null
           id: string
@@ -115,6 +119,7 @@ export type Database = {
           criado_por?: string
           criado_por_email?: string | null
           devolutiva?: string | null
+          empresa_codigo?: string | null
           divergencia?: boolean
           excluido_em?: string | null
           id?: string
@@ -133,6 +138,7 @@ export type Database = {
           criado_por?: string
           criado_por_email?: string | null
           devolutiva?: string | null
+          empresa_codigo?: string | null
           divergencia?: boolean
           excluido_em?: string | null
           id?: string
@@ -182,6 +188,7 @@ export type Database = {
       preciso_trocar_senha: { Args: never; Returns: boolean }
       senha_trocada: { Args: never; Returns: undefined }
       sou_admin: { Args: never; Returns: boolean }
+      classificar_empresa_pedido: { Args: { p_empresa_codigo: string; p_pedido_id: string }; Returns: undefined }
     }
     Enums: {
       setor: "FINANCEIRO" | "COMERCIAL" | "LOGISTICA" | "ESTOFADOS"

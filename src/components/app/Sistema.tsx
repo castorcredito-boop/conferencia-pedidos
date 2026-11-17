@@ -5,8 +5,8 @@ import { LogOut, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SETOR_LABEL, type Pedido, type Setor } from "@/lib/pedidos";
-import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros, AbaPendentesFinanceiro } from "./Abas";
+import { SETOR_LABEL, chavePedido, type Pedido, type Setor } from "@/lib/pedidos";
+import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros, AbaPendentesFinanceiro, AbaClassificarEmpresas } from "./Abas";
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
 import { emailParaLogin } from "@/lib/login";
@@ -51,18 +51,44 @@ export function Sistema({ session }: { session: Session }) {
         if (!data || data.length < 1000) break;
       }
       const numeros = [...new Set(recebidos.map((p) => p.numero))];
-      const envios: { numero: string; created_at: string }[] = [];
+      const envios: { numero: string; empresa_codigo: string | null; created_at: string }[] = [];
       for (let i = 0; i < numeros.length; i += 100) {
-        const { data, error } = await supabase.from("pedidos").select("numero,created_at")
+        const { data, error } = await supabase.from("pedidos").select("numero,empresa_codigo,created_at")
           .eq("setor_origem", "FINANCEIRO").is("excluido_em", null).in("numero", numeros.slice(i, i + 100));
         if (error) throw error; envios.push(...(data ?? []));
       }
       const datasEnvio = new Map<string, string[]>();
-      for (const envio of envios) { const datas = datasEnvio.get(envio.numero) ?? []; datas.push(envio.created_at); datasEnvio.set(envio.numero, datas); }
+      for (const envio of envios) {
+        const chave = chavePedido(envio.empresa_codigo, envio.numero);
+        const datas = datasEnvio.get(chave) ?? [];
+        datas.push(envio.created_at);
+        datasEnvio.set(chave, datas);
+      }
       return recebidos.filter((p) => {
         const recebidoEm = p.resolvido_em ?? p.created_at;
-        return !(datasEnvio.get(p.numero) ?? []).some((data) => data > recebidoEm);
+        return !(datasEnvio.get(chavePedido(p.empresa_codigo, p.numero)) ?? []).some((data) => data > recebidoEm);
       });
+    },
+  });
+
+  const pedidosAntigosSemEmpresa = useQuery({
+    queryKey: ["pedidos-antigos-sem-empresa"],
+    enabled: !!perfil.data?.admin && !perfil.data?.trocar,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
+    queryFn: async () => {
+      const antigos: Pedido[] = [];
+      for (let pagina = 0; ; pagina++) {
+        const { data, error } = await supabase.from("pedidos").select("*")
+          .is("empresa_codigo", null).is("excluido_em", null)
+          .in("status", ["aguardando", "devolvido"])
+          .order("created_at", { ascending: true })
+          .range(pagina * 1000, pagina * 1000 + 999);
+        if (error) throw error;
+        antigos.push(...((data ?? []) as Pedido[]));
+        if (!data || data.length < 1000) break;
+      }
+      return antigos;
     },
   });
 
@@ -72,6 +98,7 @@ export function Sistema({ session }: { session: Session }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "pedidos" }, () => {
         qc.invalidateQueries({ queryKey: ["pedidos"] });
         qc.invalidateQueries({ queryKey: ["controle-financeiro"] });
+        qc.invalidateQueries({ queryKey: ["pedidos-antigos-sem-empresa"] });
       })
       .subscribe();
     return () => {
@@ -118,7 +145,10 @@ export function Sistema({ session }: { session: Session }) {
             <Button variant="ghost" size="sm" onClick={sair}><LogOut className="size-4" /> Sair</Button>
           </div>
         </header>
-        <main className="mx-auto max-w-3xl px-4 py-6"><AbaAcessos /></main>
+        <main className="mx-auto max-w-4xl grid gap-4 px-4 py-6">
+          <AbaAcessos />
+          <AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} />
+        </main>
       </div>
     );
   }
@@ -181,6 +211,7 @@ export function Sistema({ session }: { session: Session }) {
             <TabsTrigger value="busca">Buscar pedido</TabsTrigger>
             <TabsTrigger value="registros">Registros</TabsTrigger>
             {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro">Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
+            {admin && <TabsTrigger value="empresas-antigas">Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
             {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
           </TabsList>
           <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
@@ -189,6 +220,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="busca"><AbaBusca /></TabsContent>
           <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
           {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} /></TabsContent>}
+          {admin && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
           {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
         </Tabs>
       </main>

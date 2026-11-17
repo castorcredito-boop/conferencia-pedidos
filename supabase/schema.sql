@@ -37,6 +37,7 @@ create table public.pedidos (
   status public.status_pedido not null default 'aguardando',
   observacao text,
   devolutiva text,
+  empresa_codigo text check (empresa_codigo is null or empresa_codigo in ('09', '10', '20', '30')),
   excluido_em timestamptz,
   criado_por uuid not null default auth.uid(),
   criado_por_email text,
@@ -46,16 +47,42 @@ create table public.pedidos (
   updated_at timestamptz not null default now(),
   constraint setores_diferentes check (setor_origem <> setor_destino)
 );
-create unique index pedidos_ativos_unicos on public.pedidos (numero, setor_destino) where status <> 'confirmado';
+create unique index pedidos_ativos_unicos on public.pedidos (empresa_codigo, numero, setor_destino) where status <> 'confirmado' and excluido_em is null and empresa_codigo is not null;
 create index pedidos_numero_idx on public.pedidos (numero);
+create index pedidos_empresa_numero_idx on public.pedidos (empresa_codigo, numero);
 grant select, insert, update on public.pedidos to authenticated;
 alter table public.pedidos enable row level security;
+
+-- Defesa no banco contra reenvio de um número que existe em registro antigo sem empresa.
+create or replace function public.impedir_pedido_duplicado_sem_empresa()
+returns trigger language plpgsql security definer set search_path = public as $
+begin
+  if new.empresa_codigo is null then
+    raise exception 'Selecione a empresa do pedido antes de enviar';
+  end if;
+
+  if exists (
+    select 1 from public.pedidos p
+    where p.numero = new.numero
+      and p.setor_destino = new.setor_destino
+      and p.status <> 'confirmado'
+      and p.excluido_em is null
+      and p.empresa_codigo is null
+  ) then
+    raise exception 'Existe pedido antigo sem empresa para este número e destino. O administrador precisa classificá-lo antes de um novo envio.';
+  end if;
+
+  return new;
+end $;
+create trigger pedidos_empresa_guard before insert on public.pedidos
+for each row execute function public.impedir_pedido_duplicado_sem_empresa();
 
 -- ---------- Histórico (só o banco escreve) ----------
 create table public.pedido_eventos (
   id uuid primary key default gen_random_uuid(),
   pedido_id uuid not null references public.pedidos(id) on delete cascade,
   numero text not null,
+  empresa_codigo text check (empresa_codigo is null or empresa_codigo in ('09', '10', '20', '30')),
   acao text not null,
   detalhe text,
   setor public.setor,
@@ -63,6 +90,7 @@ create table public.pedido_eventos (
   created_at timestamptz not null default now()
 );
 create index pedido_eventos_numero_idx on public.pedido_eventos (numero);
+create index pedido_eventos_empresa_numero_idx on public.pedido_eventos (empresa_codigo, numero);
 grant select on public.pedido_eventos to authenticated;
 alter table public.pedido_eventos enable row level security;
 
@@ -116,6 +144,7 @@ create policy "enviar do meu setor" on public.pedidos for insert to authenticate
     and criado_por = auth.uid()
     and status = 'aguardando'
     and excluido_em is null
+    and empresa_codigo is not null
   );
 -- A leitura geral é intencional: usuários de qualquer setor podem consultar os pedidos.
 -- A alteração é restrita ao fluxo do pedido:
@@ -154,7 +183,7 @@ create or replace function public.antes_update_pedido() returns trigger language
 begin
   new.updated_at := now();
   new.numero := old.numero; new.setor_origem := old.setor_origem;
-  new.setor_destino := old.setor_destino; new.criado_por := old.criado_por;
+  new.setor_destino := old.setor_destino; new.criado_por := old.criado_por; new.empresa_codigo := old.empresa_codigo;
   return new;
 end $$;
 create trigger pedidos_before_update before update on public.pedidos for each row execute function public.antes_update_pedido();
@@ -173,8 +202,8 @@ begin
   else
     return new;
   end if;
-  insert into public.pedido_eventos (pedido_id, numero, acao, detalhe, setor, usuario_email)
-  values (new.id, new.numero, v_acao, v_det, v_setor, v_email);
+  insert into public.pedido_eventos (pedido_id, numero, empresa_codigo, acao, detalhe, setor, usuario_email)
+  values (new.id, new.numero, new.empresa_codigo, v_acao, v_det, v_setor, v_email);
   return new;
 end $$;
 create trigger pedidos_evento after insert or update on public.pedidos for each row execute function public.registrar_evento();

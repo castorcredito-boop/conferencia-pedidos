@@ -14,8 +14,11 @@ Antes de executar SQL, confirme quais migrações já foram aplicadas e faça ba
 - Depois, execute `supabase/atualizacao-v3-estofados.sql` para acrescentar o setor Estofados ao tipo `public.setor`.
 - Se a v2 já foi aplicada anteriormente, não a repita só por causa do novo setor: execute apenas a v3, caso ainda não tenha sido aplicada.
 - Execute também `supabase/atualizacao-v4-permissoes-pedidos.sql` para restringir alterações de pedidos aos setores envolvidos no fluxo. A leitura de todos os setores continua liberada.
+- **Fase A — antes da publicação:** execute `supabase/atualizacao-v5a-empresas-colunas.sql`. Ela apenas acrescenta as colunas e índices de consulta; a versão antiga do site continua funcionando.
+- Publique o código novo pela incorporação do PR de empresas e aguarde o Cloudflare mostrar **Ready**. Durante a troca, combine uma breve pausa para a equipe não enviar, confirmar ou devolver pedidos.
+- **Fase B — depois da publicação:** execute `supabase/atualizacao-v5b-empresas-regras.sql`. Ela ativa a chave composta, os gatilhos e as regras de permissão que exigem empresa. Só retome as operações depois do sucesso desta fase e de atualizar o navegador com Ctrl + F5.
 
-NÃO execute novamente `schema.sql` em um banco existente: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. A v2 adiciona campos de exclusão, divergência, ordem e troca de senha e atualiza o histórico. A v3 apenas acrescenta o novo valor do enum; não recria tabelas nem apaga pedidos/acessos.
+NÃO execute novamente `schema.sql` em um banco existente: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. A v2 adiciona campos de exclusão, divergência, ordem e troca de senha; a v3 acrescenta Estofados; a v4 restringe alterações por setor; a v5a prepara as colunas de empresa sem interromper o site antigo; a v5b, após a publicação do código novo, ativa a identidade empresarial e a prevenção definitiva de duplicidade. As migrações são incrementais e preservam os registros antigos.
 
 Os novos pedidos mantêm a ordem digitada. A ordem original dos antigos não pode ser reconstruída com certeza.
 
@@ -89,6 +92,12 @@ O privilégio de admin está vinculado à sua conta existente. Para preservar es
 Para dar um NOME simples ao administrador, primeiro crie esse login. Depois, no painel do seu banco, cadastre na tabela administradores seu identificador interno `nomeescolhido@castor.local`. Somente você faz essa concessão administrativa. NÃO remova o administrador antigo até testar o novo.
 
 Os antigos e-mails não viram nomes de login automaticamente: crie nomes novos nos setores corretos. Não exclua usuários antigos no painel de autenticação, para preservar histórico.
+
+### Empresas dos pedidos
+
+No envio, escolha a empresa correta: Nordeste (09), Ourinhos (10), Sul (20) ou Minas (30). O código acompanha o pedido em todas as etapas e nos eventos do histórico. O mesmo número é permitido em empresas diferentes; a duplicidade é controlada por empresa + número + setor de destino.
+
+Pedidos antigos ficam inicialmente como “Empresa não informada”. A aba administrativa **Empresas antigas** permite classificar os pedidos que ainda estão em aberto. Confirme a empresa na origem antes de classificar; o sistema associa a escolha também aos eventos anteriores do pedido. Pedidos antigos já concluídos continuam pesquisáveis como empresa não informada.
 
 ### Permissões dos pedidos
 
