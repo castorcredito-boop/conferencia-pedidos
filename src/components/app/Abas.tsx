@@ -93,7 +93,14 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
       if (bloqueados.size) setLote([...bloqueados].join("\n"));
       else { setLote(""); setObs(""); }
     } catch (e) {
-      toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
+      const erro = e as { code?: string; message?: string };
+      if (erro.message?.includes("pedido antigo sem empresa")) {
+        toast.error("Há um pedido antigo sem empresa informada com esse número e destino. O administrador precisa classificá-lo antes do novo envio.");
+      } else if (erro.code === "23505") {
+        toast.error("Um ou mais pedidos dessa empresa já estão ativos no setor de destino. Confira a lista antes de reenviar.");
+      } else {
+        toast.error("Não foi possível enviar todos os pedidos. Confira em \"Enviados aguardando\" e tente de novo os que faltaram.");
+      }
       console.error(e);
     } finally {
       setEnviando(false);
@@ -176,7 +183,14 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
       observacao: extraObs.trim() || "Pedido físico recebido sem estar na relação",
     });
     setOcupado(false);
-    if (error) { toast.error(error.code === "23505" ? `O pedido ${numero} da ${empresaLabel(extraEmpresa)} já está em aberto nesse setor.` : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente."); return; }
+    if (error) {
+      toast.error(error.code === "23505"
+        ? `O pedido ${numero} da ${empresaLabel(extraEmpresa)} já está em aberto nesse setor.`
+        : error.message?.includes("pedido antigo sem empresa")
+          ? "Existe um pedido antigo sem empresa informada com esse número e destino. Peça ao administrador para classificá-lo."
+          : "Não foi possível concluir. Confira sua conexão, acesso e atualização do banco e tente novamente.");
+      return;
+    }
     toast.success(`Pedido ${numero} (${empresaLabel(extraEmpresa)}) enviado para ${SETOR_LABEL[extraDe]} confirmar o envio.`);
     setExtraNum(""); setExtraObs(""); setExtraEmpresa("");
     qc.invalidateQueries({ queryKey: ["pedidos"] });
