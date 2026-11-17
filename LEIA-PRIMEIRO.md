@@ -13,6 +13,7 @@ Antes de executar SQL, confirme quais migrações já foram aplicadas e faça ba
 - Se o banco ainda NÃO recebeu a atualização v2, execute `supabase/atualizacao-v2.sql` no **SQL Editor → New query** e aguarde sucesso.
 - Depois, execute `supabase/atualizacao-v3-estofados.sql` para acrescentar o setor Estofados ao tipo `public.setor`.
 - Se a v2 já foi aplicada anteriormente, não a repita só por causa do novo setor: execute apenas a v3, caso ainda não tenha sido aplicada.
+- Execute também `supabase/atualizacao-v4-permissoes-pedidos.sql` para restringir alterações de pedidos aos setores envolvidos no fluxo. A leitura de todos os setores continua liberada.
 
 NÃO execute novamente `schema.sql` em um banco existente: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. A v2 adiciona campos de exclusão, divergência, ordem e troca de senha e atualiza o histórico. A v3 apenas acrescenta o novo valor do enum; não recria tabelas nem apaga pedidos/acessos.
 
@@ -22,9 +23,7 @@ Os novos pedidos mantêm a ordem digitada. A ordem original dos antigos não pod
 
 No painel do banco externo, **Authentication → Sign In / Providers → Email** (ou **Providers → Email**), ative login por e-mail/senha. O aplicativo mostra LOGIN e converte nomes em um identificador interno: a equipe não precisa digitar e-mail. Mantenha cadastro público desligado: o administrador cria usuários. Mantenha Google ligado para seu acesso administrativo existente.
 
-ATENÇÃO — divergência de senha temporária identificada no código: `src/lib/login.ts` e `worker/index.ts` usam atualmente `123456` para criação e redefinição de usuários; porém, a tela de login e os testes ainda mencionam `12345`. Até padronizar esses arquivos, o valor realmente enviado pelo Worker é `123456`. A senha pessoal criada pelo usuário exige pelo menos seis caracteres.
-
-Não reduza a exigência de segurança do Supabase para contornar essa divergência. O ideal é padronizar a senha temporária, o texto da tela e os testes em uma única alteração de código antes de orientar a equipe.
+A senha temporária de primeiro acesso e de redefinição é `123456`. No primeiro acesso, o usuário precisa criar uma senha pessoal com pelo menos seis caracteres. Mantenha a senha temporária, o aviso da tela e os testes padronizados nesse mesmo valor.
 
 Não precisa desligar confirmação de e-mail global: contas criadas pelo administrador são confirmadas individualmente.
 
@@ -77,9 +76,9 @@ Cloudflare → **Deployments**: espere Ready/sucesso. Se salvou as variáveis ap
 
 1. Entre inicialmente em **Administrador: entrar com Google**, com sua conta administrativa atual.
 2. Na aba Acessos, crie um login de teste (ex.: teste.financeiro), no setor Financeiro.
-3. Saia e entre com esse login e `12345`; deverá exigir criação de senha pessoal.
+3. Saia e entre com esse login e `123456`; deverá exigir criação de senha pessoal.
 4. Saia e teste a senha pessoal.
-5. Como admin, teste a chave de reset; após reset deve exigir `12345` e criação de nova senha.
+5. Como admin, teste a chave de reset; após reset deve exigir `123456` e criação de nova senha.
 6. No dia seguinte o aplicativo exige novo login; verifica também a cada 30 segundos enquanto aberto e ao voltar à janela.
 7. Envie pedidos de teste 123,124,125,126 e confirme a ordem no destino. Teste devolução, correção, exclusão e pedido físico a mais antes de liberar à equipe.
 
@@ -90,6 +89,10 @@ O privilégio de admin está vinculado à sua conta existente. Para preservar es
 Para dar um NOME simples ao administrador, primeiro crie esse login. Depois, no painel do seu banco, cadastre na tabela administradores seu identificador interno `nomeescolhido@castor.local`. Somente você faz essa concessão administrativa. NÃO remova o administrador antigo até testar o novo.
 
 Os antigos e-mails não viram nomes de login automaticamente: crie nomes novos nos setores corretos. Não exclua usuários antigos no painel de autenticação, para preservar histórico.
+
+### Permissões dos pedidos
+
+A consulta dos pedidos e do histórico permanece compartilhada entre todos os setores. A alteração é limitada pelas políticas RLS do banco: o setor de destino só confirma/devolve pedidos aguardando sua conferência; o setor de origem só corrige/reenvia ou exclui logicamente pedidos devolvidos. Usuários não podem alterar pedidos de fluxos alheios.
 
 ## 7. Ajustes entregues
 

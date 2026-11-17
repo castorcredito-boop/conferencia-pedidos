@@ -40,7 +40,7 @@ export function Login() {
         <div className="mt-6 grid gap-2"><Label>Login</Label><Input autoFocus autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} /></div>
         <div className="mt-4 grid gap-2"><Label>Senha</Label><Input type="password" autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} /></div>
         <Button type="submit" disabled={carregando} className="mt-6 w-full" size="lg">{carregando ? "Entrando..." : "Entrar"}</Button>
-        <p className="mt-4 text-center text-xs text-muted-foreground">Primeiro acesso: senha 12345.</p>
+        <p className="mt-4 text-center text-xs text-muted-foreground">Primeiro acesso: senha 123456.</p>
         <Button type="button" variant="link" onClick={google} className="mt-4 w-full text-xs">Administrador: entrar com Google</Button>
       </form>
     </main>

@@ -1,0 +1,15 @@
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Dependencies and generated output
+node_modules/
+dist/
+.wrangler/
+
+# Logs and operating-system files
+npm-debug.log*
+.DS_Store
+Thumbs.db

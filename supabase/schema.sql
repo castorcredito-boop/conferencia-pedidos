@@ -37,6 +37,7 @@ create table public.pedidos (
   status public.status_pedido not null default 'aguardando',
   observacao text,
   devolutiva text,
+  excluido_em timestamptz,
   criado_por uuid not null default auth.uid(),
   criado_por_email text,
   resolvido_por_email text,
@@ -110,10 +111,41 @@ create policy "admin remove acessos" on public.acessos for delete to authenticat
 create policy "ler pedidos" on public.pedidos for select to authenticated
   using (public.meu_setor() is not null or public.sou_admin());
 create policy "enviar do meu setor" on public.pedidos for insert to authenticated
-  with check (setor_origem = public.meu_setor() and criado_por = auth.uid());
-create policy "atualizar pedidos do meu setor" on public.pedidos for update to authenticated
-  using (public.meu_setor() in (setor_origem, setor_destino))
-  with check (public.meu_setor() in (setor_origem, setor_destino));
+  with check (
+    setor_origem = public.meu_setor()
+    and criado_por = auth.uid()
+    and status = 'aguardando'
+    and excluido_em is null
+  );
+-- A leitura geral é intencional: usuários de qualquer setor podem consultar os pedidos.
+-- A alteração é restrita ao fluxo do pedido:
+--   * destino: resolve pedidos aguardando, confirmando ou devolvendo;
+--   * origem: corrige/reenvia ou exclui logicamente pedidos devolvidos.
+create policy "destino resolve pedidos recebidos" on public.pedidos for update to authenticated
+  using (
+    public.meu_setor() = setor_destino
+    and status = 'aguardando'
+    and excluido_em is null
+  )
+  with check (
+    public.meu_setor() = setor_destino
+    and status in ('confirmado', 'devolvido')
+    and excluido_em is null
+  );
+
+create policy "origem trata pedidos devolvidos" on public.pedidos for update to authenticated
+  using (
+    public.meu_setor() = setor_origem
+    and status = 'devolvido'
+    and excluido_em is null
+  )
+  with check (
+    public.meu_setor() = setor_origem
+    and (
+      (status = 'aguardando' and excluido_em is null)
+      or (status = 'devolvido' and excluido_em is not null)
+    )
+  );
 create policy "ler eventos" on public.pedido_eventos for select to authenticated
   using (public.meu_setor() is not null or public.sou_admin());
 
