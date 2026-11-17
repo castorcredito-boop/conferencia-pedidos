@@ -98,6 +98,7 @@ export function Sistema({ session }: { session: Session }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "pedidos" }, () => {
         qc.invalidateQueries({ queryKey: ["pedidos"] });
         qc.invalidateQueries({ queryKey: ["controle-financeiro"] });
+        qc.invalidateQueries({ queryKey: ["pedidos-antigos-sem-empresa"] });
       })
       .subscribe();
     return () => {
