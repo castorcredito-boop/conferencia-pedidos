@@ -188,6 +188,7 @@ export type Database = {
       preciso_trocar_senha: { Args: never; Returns: boolean }
       senha_trocada: { Args: never; Returns: undefined }
       sou_admin: { Args: never; Returns: boolean }
+      classificar_empresa_pedido: { Args: { p_empresa_codigo: string; p_pedido_id: string }; Returns: undefined }
     }
     Enums: {
       setor: "FINANCEIRO" | "COMERCIAL" | "LOGISTICA" | "ESTOFADOS"
