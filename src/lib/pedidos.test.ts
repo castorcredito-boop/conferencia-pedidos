@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limparNumero, parseLote, estaNoFiltroPrazo, chavePedido, empresaLabel } from "./pedidos";
+import { limparNumero, parseLote, diasNoSetor, chavePedido, empresaLabel } from "./pedidos";
 
 describe("números de pedido", () => {
   it("remove espaços e .0 final como na planilha", () => {
@@ -19,26 +19,19 @@ describe("login e lotes", () => {
 });
 
 
-describe("faixas de prazo do Financeiro", () => {
-  const agora = new Date("2026-11-17T12:00:00Z").getTime();
-  const data = (dias: number) => new Date(agora - dias * 24 * 60 * 60 * 1000).toISOString();
+describe("dias no setor", () => {
+  const agora = new Date("2026-11-18T12:00:00Z").getTime();
+  const data = (dias: number) => new Date(agora - dias * 86400000).toISOString();
 
-  it("mostra recebimentos até o limite inclusivo de cada faixa", () => {
-    expect(estaNoFiltroPrazo(data(3), 3, agora)).toBe(true);
-    expect(estaNoFiltroPrazo(data(3.5), 3, agora)).toBe(false);
-    expect(estaNoFiltroPrazo(data(4), 3, agora)).toBe(false);
-    expect(estaNoFiltroPrazo(data(5), 5, agora)).toBe(true);
-    expect(estaNoFiltroPrazo(data(8), 8, agora)).toBe(true);
-    expect(estaNoFiltroPrazo(data(10), 10, agora)).toBe(true);
+  it("calcula dias completos desde a confirmação do recebimento", () => {
+    expect(diasNoSetor(data(0), agora)).toBe(0);
+    expect(diasNoSetor(data(1), agora)).toBe(1);
+    expect(diasNoSetor(data(12), agora)).toBe(12);
   });
 
-  it("mostra somente recebimentos com mais de dez dias na última faixa", () => {
-    expect(estaNoFiltroPrazo(data(10), "acima10", agora)).toBe(false);
-    expect(estaNoFiltroPrazo(data(11), "acima10", agora)).toBe(true);
-  });
-
-  it("não inclui pedido sem data de confirmação", () => {
-    expect(estaNoFiltroPrazo(null, 3, agora)).toBe(false);
+  it("não retorna dias negativos para datas futuras e trata data ausente", () => {
+    expect(diasNoSetor(data(-2), agora)).toBe(0);
+    expect(diasNoSetor(null, agora)).toBe(0);
   });
 });
 
