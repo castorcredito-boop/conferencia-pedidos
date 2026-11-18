@@ -477,11 +477,10 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
       const dataB = new Date(b.resolvido_em ?? b.created_at).getTime();
       return dataA - dataB || a.seq - b.seq;
     })
-    .map((pedido, indice) => {
+    .map((pedido) => {
       const entrada = pedido.resolvido_em ?? pedido.created_at;
       return {
         pedido,
-        ordem: indice + 1,
         entrada,
         dias: Math.max(0, Math.floor((agora - new Date(entrada).getTime()) / 86400000)),
       };
@@ -495,15 +494,18 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
     return `${ano}-${mes}-${dia}`;
   };
 
-  const visiveis = ordenados.filter(({ pedido, ordem, entrada, dias }) => {
-    const empresaOk = filtroEmpresa === "todas"
-      || (filtroEmpresa === "sem_empresa" ? !pedido.empresa_codigo : pedido.empresa_codigo === filtroEmpresa);
-    return empresaOk
-      && (!filtroOrdem || String(ordem).includes(filtroOrdem.trim()))
-      && (!filtroPedido || pedido.numero.toLowerCase().includes(filtroPedido.trim().toLowerCase()))
-      && (!filtroData || diaLocal(entrada) === filtroData)
-      && (!filtroDias || String(dias).includes(filtroDias.trim()));
-  });
+  const visiveis = ordenados
+    .filter(({ pedido, entrada, dias }, indiceOriginal) => {
+      const empresaOk = filtroEmpresa === "todas"
+        || (filtroEmpresa === "sem_empresa" ? !pedido.empresa_codigo : pedido.empresa_codigo === filtroEmpresa);
+      const ordemOriginal = indiceOriginal + 1;
+      return empresaOk
+        && (!filtroOrdem || String(ordemOriginal).includes(filtroOrdem.trim()))
+        && (!filtroPedido || pedido.numero.toLowerCase().includes(filtroPedido.trim().toLowerCase()))
+        && (!filtroData || diaLocal(entrada) === filtroData)
+        && (!filtroDias || String(dias).includes(filtroDias.trim()));
+    })
+    .map((item, indice) => ({ ...item, ordem: indice + 1 }));
 
   async function confirmarRetirada() {
     if (!retirar) return;
