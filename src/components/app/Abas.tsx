@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  SETORES, SETOR_LABEL, STATUS_LABEL, EMPRESAS, empresaLabel, exportarCsv, formatarData, limparNumero, parseLote,
+  SETORES, SETOR_LABEL, STATUS_LABEL, EMPRESAS, empresaLabel, exportarCsv, formatarData, limparNumero, parseLote, diasNoSetor,
   type Evento, type Pedido, type Setor, type StatusPedido, type EmpresaCodigo,
 } from "@/lib/pedidos";
 import { emBlocos, LIMITE_LOTE, emailParaLogin } from "@/lib/login";
@@ -482,7 +482,7 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
       return {
         pedido,
         entrada,
-        dias: Math.max(0, Math.floor((agora - new Date(entrada).getTime()) / 86400000)),
+        dias: diasNoSetor(entrada, agora),
       };
     });
 
