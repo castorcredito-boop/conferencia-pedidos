@@ -12,8 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  SETORES, SETOR_LABEL, STATUS_LABEL, EMPRESAS, empresaLabel, exportarCsv, formatarData, limparNumero, parseLote, estaNoFiltroPrazo,
-  type Evento, type Pedido, type Setor, type StatusPedido, type FiltroPrazoFinanceiro, type EmpresaCodigo,
+  SETORES, SETOR_LABEL, STATUS_LABEL, EMPRESAS, empresaLabel, exportarCsv, formatarData, limparNumero, parseLote, diasNoSetor,
+  type Evento, type Pedido, type Setor, type StatusPedido, type EmpresaCodigo,
 } from "@/lib/pedidos";
 import { emBlocos, LIMITE_LOTE, emailParaLogin } from "@/lib/login";
 
@@ -459,59 +459,186 @@ export function AbaClassificarEmpresas({ pedidos }: { pedidos: Pedido[] }) {
 }
 
 /* ---------------- Controle de pedidos recebidos pelo Financeiro ---------------- */
-export function AbaPendentesFinanceiro({ pedidos }: { pedidos: Pedido[] }) {
-  const [filtroPrazo, setFiltroPrazo] = useState<FiltroPrazoFinanceiro>(3);
-  const agora = Date.now();
-  const opcoes: { valor: FiltroPrazoFinanceiro; rotulo: string }[] = [
-    { valor: 3, rotulo: "Dentro dos 3 DIAS" },
-    { valor: 5, rotulo: "Dentro dos 5 DIAS" },
-    { valor: 8, rotulo: "Dentro dos 8 DIAS" },
-    { valor: 10, rotulo: "Dentro dos 10 DIAS" },
-    { valor: "acima10", rotulo: "Acima de 10 dias" },
-  ];
-  const visiveis = pedidos
-    .filter((p) => estaNoFiltroPrazo(p.resolvido_em, filtroPrazo, agora))
-    .map((pedido) => ({
-      pedido,
-      dias: Math.max(0, Math.floor((agora - new Date(pedido.resolvido_em!).getTime()) / 86400000)),
-    }))
-    .sort((a, b) => b.dias - a.dias);
+export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; email: string }) {
+  const qc = useQueryClient();
+  const [filtroOrdem, setFiltroOrdem] = useState("");
+  const [filtroEmpresa, setFiltroEmpresa] = useState<"todas" | EmpresaCodigo | "sem_empresa">("todas");
+  const [filtroPedido, setFiltroPedido] = useState("");
+  const [filtroData, setFiltroData] = useState("");
+  const [filtroDias, setFiltroDias] = useState("");
+  const [retirar, setRetirar] = useState<Pedido | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const [salvando, setSalvando] = useState(false);
 
-  const rotuloSelecionado = opcoes.find((opcao) => opcao.valor === filtroPrazo)?.rotulo ?? "";
+  const agora = Date.now();
+  const ordenados = [...pedidos]
+    .sort((a, b) => {
+      const dataA = new Date(a.resolvido_em ?? a.created_at).getTime();
+      const dataB = new Date(b.resolvido_em ?? b.created_at).getTime();
+      return dataA - dataB || a.seq - b.seq;
+    })
+    .map((pedido) => {
+      const entrada = pedido.resolvido_em ?? pedido.created_at;
+      return {
+        pedido,
+        entrada,
+        dias: diasNoSetor(entrada, agora),
+      };
+    });
+
+  const diaLocal = (iso: string) => {
+    const data = new Date(iso);
+    const ano = data.getFullYear();
+    const mes = String(data.getMonth() + 1).padStart(2, "0");
+    const dia = String(data.getDate()).padStart(2, "0");
+    return `${ano}-${mes}-${dia}`;
+  };
+
+  const porColunas = ordenados
+    .filter(({ pedido, entrada, dias }) => {
+      const empresaOk = filtroEmpresa === "todas"
+        || (filtroEmpresa === "sem_empresa" ? !pedido.empresa_codigo : pedido.empresa_codigo === filtroEmpresa);
+      return empresaOk
+        && (!filtroPedido || pedido.numero.toLowerCase().includes(filtroPedido.trim().toLowerCase()))
+        && (!filtroData || diaLocal(entrada) === filtroData)
+        && (!filtroDias || dias === Number(filtroDias));
+    })
+    .map((item, indice) => ({ ...item, ordem: indice + 1 }));
+  const visiveis = porColunas.filter(({ ordem }) =>
+    !filtroOrdem || String(ordem).includes(filtroOrdem.trim())
+  );
+
+  async function confirmarRetirada() {
+    if (!retirar) return;
+    const justificativa = motivo.trim();
+    if (!justificativa) {
+      toast.error("Informe o motivo para retirar o pedido da lista.");
+      return;
+    }
+    setSalvando(true);
+    const { error } = await supabase.from("pedidos_parados_retirados").insert({
+      pedido_id: retirar.id,
+      numero: retirar.numero,
+      empresa_codigo: retirar.empresa_codigo,
+      motivo: justificativa,
+      retirado_por_email: email,
+    });
+    setSalvando(false);
+    if (error) {
+      toast.error(error.message || "Não foi possível retirar o pedido da lista.");
+      return;
+    }
+    toast.success(`Pedido ${retirar.numero} retirado da lista. Motivo registrado.`);
+    setRetirar(null);
+    setMotivo("");
+    qc.invalidateQueries({ queryKey: ["controle-financeiro"] });
+  }
+
+  function limparFiltros() {
+    setFiltroOrdem("");
+    setFiltroEmpresa("todas");
+    setFiltroPedido("");
+    setFiltroData("");
+    setFiltroDias("");
+  }
 
   return (
-    <Painel titulo="Pedidos recebidos e ainda não enviados" acoes={<span className="text-sm text-muted-foreground">{visiveis.length} pedido(s)</span>}>
+    <Painel
+      titulo="Pedidos parados no Financeiro"
+      acoes={<span className="text-sm text-muted-foreground">{visiveis.length} de {ordenados.length} pedido(s)</span>}
+    >
       <p className="mb-4 text-sm text-muted-foreground">
-        Mostra pedidos cujo recebimento físico foi confirmado pelo Financeiro e que ainda não tiveram um novo envio registrado pelo setor.
-        Os limites de 3, 5, 8 e 10 dias são acumulados desde a confirmação do recebimento.
+        Todos os pedidos recebidos fisicamente pelo Financeiro e ainda não encaminhados. A lista começa pelo mais antigo.
+        A retirada exige justificativa e fica registrada para consulta administrativa.
       </p>
-      <div className="mb-4 flex flex-wrap gap-2">
-        {opcoes.map((opcao) => (
-          <Button key={String(opcao.valor)} size="sm" variant={filtroPrazo === opcao.valor ? "default" : "outline"} onClick={() => setFiltroPrazo(opcao.valor)}>
-            {opcao.rotulo}
-          </Button>
-        ))}
-      </div>
-      {visiveis.length === 0 ? <Vazio texto={`Nenhum pedido em “${rotuloSelecionado}” sem novo envio.`} /> : (
+      {ordenados.length === 0 ? <Vazio texto="Não há pedidos parados no Financeiro." /> : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[980px] text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="pb-2">Empresa</th><th className="pb-2">Pedido</th><th className="pb-2">Recebido de</th><th className="pb-2">Confirmado em</th><th className="pb-2">Tempo parado</th></tr>
+              <tr>
+                <th className="pb-2 pr-3">Ordem</th>
+                <th className="pb-2 pr-3">Unidade (empresa)</th>
+                <th className="pb-2 pr-3">Número do pedido</th>
+                <th className="pb-2 pr-3">Data de entrada</th>
+                <th className="pb-2 pr-3">Dias no setor</th>
+                <th className="pb-2">Ação</th>
+              </tr>
+              <tr className="align-top">
+                <th className="pb-3 pr-3">
+                  <Input aria-label="Filtrar ordem" className="h-8 min-w-16 text-xs" inputMode="numeric" placeholder="Nº" value={filtroOrdem} onChange={(e) => setFiltroOrdem(e.target.value)} />
+                </th>
+                <th className="pb-3 pr-3">
+                  <Select value={filtroEmpresa} onValueChange={(v) => setFiltroEmpresa(v as typeof filtroEmpresa)}>
+                    <SelectTrigger className="h-8 min-w-36 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todas">Todas</SelectItem>
+                      {EMPRESAS.map((empresa) => <SelectItem key={empresa.codigo} value={empresa.codigo}>{empresa.nome} ({empresa.codigo})</SelectItem>)}
+                      <SelectItem value="sem_empresa">Não informada</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </th>
+                <th className="pb-3 pr-3">
+                  <Input aria-label="Filtrar número do pedido" className="h-8 min-w-28 text-xs" placeholder="Pedido" value={filtroPedido} onChange={(e) => setFiltroPedido(e.target.value)} />
+                </th>
+                <th className="pb-3 pr-3">
+                  <Input aria-label="Filtrar data de entrada" className="h-8 min-w-36 text-xs" type="date" value={filtroData} onChange={(e) => setFiltroData(e.target.value)} />
+                </th>
+                <th className="pb-3 pr-3">
+                  <Input aria-label="Filtrar dias no setor" className="h-8 min-w-24 text-xs" inputMode="numeric" placeholder="Dias" value={filtroDias} onChange={(e) => setFiltroDias(e.target.value.replace(/[^0-9]/g, ""))} />
+                </th>
+                <th className="pb-3">
+                  <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={limparFiltros}>Limpar filtros</Button>
+                </th>
+              </tr>
             </thead>
             <tbody className="divide-y">
-              {visiveis.map(({ pedido, dias }) => (
+              {visiveis.map(({ pedido, ordem, entrada, dias }) => (
                 <tr key={pedido.id}>
-                  <td className="py-3 font-medium">{empresaLabel(pedido.empresa_codigo)}</td>
-                  <td className="py-3"><Num v={pedido.numero} /></td>
-                  <td className="py-3">{SETOR_LABEL[pedido.setor_origem]}</td>
-                  <td className="py-3 text-muted-foreground">{formatarData(pedido.resolvido_em)}</td>
-                  <td className="py-3 font-semibold">{dias} dias</td>
+                  <td className="py-3 pr-3 font-mono font-semibold">{ordem}</td>
+                  <td className="py-3 pr-3 font-medium">{empresaLabel(pedido.empresa_codigo)}</td>
+                  <td className="py-3 pr-3"><Num v={pedido.numero} /></td>
+                  <td className="py-3 pr-3 text-muted-foreground">{formatarData(entrada)}</td>
+                  <td className="py-3 pr-3 font-semibold">{dias}</td>
+                  <td className="py-3">
+                    <Button size="sm" variant="outline" onClick={() => { setRetirar(pedido); setMotivo(""); }}>
+                      Retirar da lista
+                    </Button>
+                  </td>
                 </tr>
               ))}
+              {visiveis.length === 0 && (
+                <tr><td colSpan={6} className="py-8 text-center text-sm text-muted-foreground">Nenhum pedido corresponde aos filtros informados.</td></tr>
+              )}
             </tbody>
           </table>
         </div>
       )}
+      <Dialog open={!!retirar} onOpenChange={(aberto) => { if (!aberto && !salvando) { setRetirar(null); setMotivo(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Retirar pedido {retirar?.numero} da lista?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {empresaLabel(retirar?.empresa_codigo)} · A retirada não apaga o pedido nem o histórico. Informe o motivo para registrar a ação.
+          </p>
+          <div className="grid gap-2">
+            <Label htmlFor="motivo-retirada-pedido">Motivo da retirada</Label>
+            <Textarea
+              id="motivo-retirada-pedido"
+              rows={4}
+              placeholder="Ex.: pedido cancelado, pedido separado por outro procedimento..."
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={salvando} onClick={() => { setRetirar(null); setMotivo(""); }}>Cancelar</Button>
+            <Button disabled={salvando || !motivo.trim()} onClick={confirmarRetirada}>
+              {salvando ? "Registrando..." : "Confirmar retirada"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Painel>
   );
 }

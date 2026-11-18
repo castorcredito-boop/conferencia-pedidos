@@ -17,6 +17,7 @@ Antes de executar SQL, confirme quais migrações já foram aplicadas e faça ba
 - **Fase A — antes da publicação:** execute `supabase/atualizacao-v5a-empresas-colunas.sql`. Ela apenas acrescenta as colunas e índices de consulta; a versão antiga do site continua funcionando.
 - Publique o código novo pela incorporação do PR de empresas e aguarde o Cloudflare mostrar **Ready**. Durante a troca, combine uma breve pausa para a equipe não enviar, confirmar ou devolver pedidos.
 - **Fase B — depois da publicação:** execute `supabase/atualizacao-v5b-empresas-regras.sql`. Ela ativa a chave composta, os gatilhos e as regras de permissão que exigem empresa. Só retome as operações depois do sucesso desta fase e de atualizar o navegador com Ctrl + F5.
+- Execute `supabase/atualizacao-v6-pedidos-parados-retirada.sql` para registrar retiradas manuais da lista Pedidos parados, com justificativa obrigatória.
 
 NÃO execute novamente `schema.sql` em um banco existente: ele é para criar um banco vazio, não atualizar, e causaria “type setor already exists”. A v2 adiciona campos de exclusão, divergência, ordem e troca de senha; a v3 acrescenta Estofados; a v4 restringe alterações por setor; a v5a prepara as colunas de empresa sem interromper o site antigo; a v5b, após a publicação do código novo, ativa a identidade empresarial e a prevenção definitiva de duplicidade. As migrações são incrementais e preservam os registros antigos.
 
@@ -111,7 +112,7 @@ A consulta dos pedidos e do histórico permanece compartilhada entre todos os se
 - Aviso solicitado permanece na tela após sucesso: “Pedidos enviados com sucesso. Para a validação do envio, leve os pedidos para o setor conferir imediatamente.”
 - Lista na ordem digitada, atualização após operações, atualização ao vivo e verificação a cada 10 segundos. Internet/tamanho da fila ainda afetam o tempo; não é garantia de instantaneidade.
 - Ícone de papel na aba.
-- Financeiro: a aba de pedidos parados mostra recebimentos físicos confirmados ainda não encaminhados, com filtros acumulados Dentro dos 3, 5, 8 e 10 DIAS e Acima de 10 dias, contados a partir da confirmação.
+- Financeiro: Pedidos parados mostra todos os recebimentos físicos confirmados ainda não encaminhados, do mais antigo ao mais recente, com filtros por ordem, empresa, pedido, data de entrada e dias no setor. A retirada exige motivo e fica registrada sem apagar o pedido ou seu histórico.
 - Busca: além do número do pedido, permite consultar envios ou recebimentos por um único dia específico, sem intervalo de datas.
 - Setor Estofados: disponível como quarto setor, após aplicar a migração `supabase/atualizacao-v3-estofados.sql` no banco existente.
 - Bad Request significa recusa do servidor: a imagem sozinha não identifica a causa exata. Consultas grandes foram divididas e mensagens de erro orientam o usuário. Falhas de conexão/permissão/configuração ainda podem ocorrer.

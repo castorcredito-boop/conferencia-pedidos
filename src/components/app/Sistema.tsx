@@ -64,9 +64,20 @@ export function Sistema({ session }: { session: Session }) {
         datas.push(envio.created_at);
         datasEnvio.set(chave, datas);
       }
+      const { data: retirados, error: erroRetiradas } = await supabase
+        .from("pedidos_parados_retirados")
+        .select("pedido_id");
+      if (erroRetiradas) throw erroRetiradas;
+      const idsRetirados = new Set((retirados ?? []).map((item) => item.pedido_id));
+
       return recebidos.filter((p) => {
+        if (idsRetirados.has(p.id)) return false;
         const recebidoEm = p.resolvido_em ?? p.created_at;
         return !(datasEnvio.get(chavePedido(p.empresa_codigo, p.numero)) ?? []).some((data) => data > recebidoEm);
+      }).sort((a, b) => {
+        const dataA = new Date(a.resolvido_em ?? a.created_at).getTime();
+        const dataB = new Date(b.resolvido_em ?? b.created_at).getTime();
+        return dataA - dataB || a.seq - b.seq;
       });
     },
   });
@@ -98,7 +109,6 @@ export function Sistema({ session }: { session: Session }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "pedidos" }, () => {
         qc.invalidateQueries({ queryKey: ["pedidos"] });
         qc.invalidateQueries({ queryKey: ["controle-financeiro"] });
-        qc.invalidateQueries({ queryKey: ["pedidos-antigos-sem-empresa"] });
       })
       .subscribe();
     return () => {
@@ -219,7 +229,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="devolvidos"><AbaDevolvidos pedidos={devolvidos} /></TabsContent>
           <TabsContent value="busca"><AbaBusca /></TabsContent>
           <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
-          {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} /></TabsContent>}
+          {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} email={session.user.email ?? ""} /></TabsContent>}
           {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
           {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
         </Tabs>

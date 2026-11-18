@@ -90,9 +90,9 @@ Pedidos criados antes dessa atualização permanecem com empresa não informada,
 
 ### Controle exclusivo do Financeiro
 
-A aba **Pedidos parados** aparece somente para usuários do Financeiro. Ela apresenta pedidos cujo recebimento físico foi confirmado pelo Financeiro e para os quais não foi identificado um envio posterior feito por esse setor.
+A aba **Pedidos parados** aparece somente para usuários do Financeiro. Ela apresenta, do mais antigo ao mais recente, pedidos cujo recebimento físico foi confirmado pelo Financeiro e para os quais não foi identificado um envio posterior feito por esse setor. A tabela apresenta ordem numérica, empresa, número do pedido, data de entrada e dias no setor, com filtros por coluna.
 
-Os filtros são acumulados e consideram o tempo desde a confirmação do recebimento: **Dentro dos 3 DIAS** (até 3 dias), **Dentro dos 5 DIAS** (até 5 dias), **Dentro dos 8 DIAS** (até 8 dias), **Dentro dos 10 DIAS** (até 10 dias) e **Acima de 10 dias** (mais de 10 dias). Todos exibem somente pedidos que ainda não foram enviados novamente pelo Financeiro.
+O Financeiro pode retirar manualmente um pedido da lista mediante justificativa obrigatória. A retirada fica registrada com motivo, usuário e data/hora, sem apagar o pedido original nem seu histórico.
 
 ### Atualização
 
@@ -120,6 +120,7 @@ Para instalar em um projeto Supabase vazio, aplique os scripts na ordem necessá
 4. `supabase/atualizacao-v4-permissoes-pedidos.sql`: restringe quem pode alterar pedidos, mantendo a consulta entre setores.
 5. `supabase/atualizacao-v5a-empresas-colunas.sql`: fase A, adiciona as colunas de empresa sem interromper o sistema atual.
 6. `supabase/atualizacao-v5b-empresas-regras.sql`: fase B, ativa a chave de duplicidade por empresa, as regras RLS, os gatilhos e a classificação dos registros antigos. Execute somente depois de publicar o código novo no Cloudflare.
+7. `supabase/atualizacao-v6-pedidos-parados-retirada.sql`: registra retiradas manuais dos pedidos parados do Financeiro, com justificativa e auditoria.
 
 ### Banco já existente
 
