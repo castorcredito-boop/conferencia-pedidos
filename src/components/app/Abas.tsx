@@ -494,18 +494,19 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
     return `${ano}-${mes}-${dia}`;
   };
 
-  const visiveis = ordenados
-    .filter(({ pedido, entrada, dias }, indiceOriginal) => {
+  const porColunas = ordenados
+    .filter(({ pedido, entrada, dias }) => {
       const empresaOk = filtroEmpresa === "todas"
         || (filtroEmpresa === "sem_empresa" ? !pedido.empresa_codigo : pedido.empresa_codigo === filtroEmpresa);
-      const ordemOriginal = indiceOriginal + 1;
       return empresaOk
-        && (!filtroOrdem || String(ordemOriginal).includes(filtroOrdem.trim()))
         && (!filtroPedido || pedido.numero.toLowerCase().includes(filtroPedido.trim().toLowerCase()))
         && (!filtroData || diaLocal(entrada) === filtroData)
         && (!filtroDias || String(dias).includes(filtroDias.trim()));
     })
     .map((item, indice) => ({ ...item, ordem: indice + 1 }));
+  const visiveis = porColunas.filter(({ ordem }) =>
+    !filtroOrdem || String(ordem).includes(filtroOrdem.trim())
+  );
 
   async function confirmarRetirada() {
     if (!retirar) return;
@@ -596,7 +597,7 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
                   <td className="py-3 pr-3 font-mono font-semibold">{ordem}</td>
                   <td className="py-3 pr-3 font-medium">{empresaLabel(pedido.empresa_codigo)}</td>
                   <td className="py-3 pr-3"><Num v={pedido.numero} /></td>
-                  <td className="py-3 pr-3 text-muted-foreground">{new Date(entrada).toLocaleDateString("pt-BR")}</td>
+                  <td className="py-3 pr-3 text-muted-foreground">{formatarData(entrada)}</td>
                   <td className="py-3 pr-3 font-semibold">{dias}</td>
                   <td className="py-3">
                     <Button size="sm" variant="outline" onClick={() => { setRetirar(pedido); setMotivo(""); }}>
