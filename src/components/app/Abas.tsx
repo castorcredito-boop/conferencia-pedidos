@@ -501,7 +501,7 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
       return empresaOk
         && (!filtroPedido || pedido.numero.toLowerCase().includes(filtroPedido.trim().toLowerCase()))
         && (!filtroData || diaLocal(entrada) === filtroData)
-        && (!filtroDias || String(dias).includes(filtroDias.trim()));
+        && (!filtroDias || dias === Number(filtroDias));
     })
     .map((item, indice) => ({ ...item, ordem: indice + 1 }));
   const visiveis = porColunas.filter(({ ordem }) =>
