@@ -154,6 +154,41 @@ export type Database = {
         }
         Relationships: []
       }
+      pedidos_parados_retirados: {
+        Row: {
+          empresa_codigo: string | null
+          motivo: string
+          numero: string
+          pedido_id: string
+          retirado_em: string
+          retirado_por_email: string
+        }
+        Insert: {
+          empresa_codigo?: string | null
+          motivo: string
+          numero: string
+          pedido_id: string
+          retirado_em?: string
+          retirado_por_email: string
+        }
+        Update: {
+          empresa_codigo?: string | null
+          motivo?: string
+          numero?: string
+          pedido_id?: string
+          retirado_em?: string
+          retirado_por_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pedidos_parados_retirados_pedido_id_fkey"
+            columns: ["pedido_id"]
+            isOneToOne: true
+            referencedRelation: "pedidos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
