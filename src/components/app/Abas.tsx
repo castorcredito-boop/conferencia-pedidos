@@ -528,7 +528,22 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
       toast.error(error.message || "Não foi possível retirar o pedido da lista.");
       return;
     }
-    toast.success(`Pedido ${retirar.numero} retirado da lista. Motivo registrado.`);
+
+    const { error: erroHistorico } = await supabase.from("pedido_eventos").insert({
+      pedido_id: retirar.id,
+      numero: retirar.numero,
+      empresa_codigo: retirar.empresa_codigo,
+      acao: "Pedido retirado da lista de Pedidos parados",
+      detalhe: `Motivo: ${justificativa}`,
+      setor: "FINANCEIRO",
+      usuario_email: email,
+    });
+    if (erroHistorico) {
+      console.error("Retirada registrada, mas não foi possível incluir o evento no histórico:", erroHistorico);
+      toast.warning("O pedido foi retirado da lista, mas o registro no histórico não foi concluído. Avise o administrador.");
+    } else {
+      toast.success(`Pedido ${retirar.numero} retirado da lista. Motivo registrado no histórico.`);
+    }
     setRetirar(null);
     setMotivo("");
     qc.invalidateQueries({ queryKey: ["controle-financeiro"] });
@@ -644,7 +659,7 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
 }
 
 /* ---------------- Busca ---------------- */
-export function AbaBusca() {
+export function AbaBusca({ setor }: { setor: Setor }) {
   const [modo, setModo] = useState<"numero" | "envio" | "recebimento">("numero");
   const [termo, setTermo] = useState("");
   const [dataDia, setDataDia] = useState("");
@@ -665,7 +680,10 @@ export function AbaBusca() {
         else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
         const { data, error } = await consulta.order("created_at", { ascending: false });
         if (error) throw error;
-        setEventos(data ?? []);
+        const historicoVisivel = (data ?? []).filter((evento) =>
+          evento.acao !== "Pedido retirado da lista de Pedidos parados" || setor === "FINANCEIRO"
+        );
+        setEventos(historicoVisivel);
         setBuscado(`Pedido ${n}`);
         return;
       }
@@ -695,9 +713,14 @@ export function AbaBusca() {
         if (!data || data.length < 1000) break;
       }
 
-      const filtrados = encontrados.filter((ev) => modo === "envio"
-        ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para") || ev.acao.includes("Envio confirmado")
-        : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado"));
+      const filtrados = encontrados.filter((ev) => {
+        const eventoRetirada = ev.acao === "Pedido retirado da lista de Pedidos parados";
+        if (eventoRetirada && setor !== "FINANCEIRO") return false;
+        if (eventoRetirada) return true;
+        return modo === "envio"
+          ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para") || ev.acao.includes("Envio confirmado")
+          : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado");
+      });
       setEventos(filtrados);
       setBuscado(`${modo === "envio" ? "Envios" : "Recebimentos"} em ${dataDia.split("-").reverse().join("/")}`);
     } catch (error) {
