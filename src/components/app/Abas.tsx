@@ -529,21 +529,8 @@ export function AbaPendentesFinanceiro({ pedidos, email }: { pedidos: Pedido[]; 
       return;
     }
 
-    const { error: erroHistorico } = await supabase.from("pedido_eventos").insert({
-      pedido_id: retirar.id,
-      numero: retirar.numero,
-      empresa_codigo: retirar.empresa_codigo,
-      acao: "Pedido retirado da lista de Pedidos parados",
-      detalhe: `Motivo: ${justificativa}`,
-      setor: "FINANCEIRO",
-      usuario_email: email,
-    });
-    if (erroHistorico) {
-      console.error("Retirada registrada, mas não foi possível incluir o evento no histórico:", erroHistorico);
-      toast.warning("O pedido foi retirado da lista, mas o registro no histórico não foi concluído. Avise o administrador.");
-    } else {
-      toast.success(`Pedido ${retirar.numero} retirado da lista. Motivo registrado no histórico.`);
-    }
+    // O banco registra o evento no histórico por trigger, na mesma transação da retirada.
+    toast.success(`Pedido ${retirar.numero} retirado da lista e registrado no histórico.`);
     setRetirar(null);
     setMotivo("");
     qc.invalidateQueries({ queryKey: ["controle-financeiro"] });
