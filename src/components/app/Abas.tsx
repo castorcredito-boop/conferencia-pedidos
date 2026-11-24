@@ -713,9 +713,14 @@ export function AbaBusca({ setor }: { setor: Setor }) {
         if (!data || data.length < 1000) break;
       }
 
-      const filtrados = encontrados.filter((ev) => modo === "envio"
-        ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para") || ev.acao.includes("Envio confirmado")
-        : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado"));
+      const filtrados = encontrados.filter((ev) => {
+        const eventoRetirada = ev.acao === "Pedido retirado da lista de Pedidos parados";
+        if (eventoRetirada && setor !== "FINANCEIRO") return false;
+        if (eventoRetirada) return true;
+        return modo === "envio"
+          ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para") || ev.acao.includes("Envio confirmado")
+          : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado");
+      });
       setEventos(filtrados);
       setBuscado(`${modo === "envio" ? "Envios" : "Recebimentos"} em ${dataDia.split("-").reverse().join("/")}`);
     } catch (error) {
