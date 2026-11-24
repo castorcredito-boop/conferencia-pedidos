@@ -227,7 +227,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
           <TabsContent value="enviar"><AbaEnviar setor={setor} email={session.user.email ?? ""} pendentes={meusPendentes} /></TabsContent>
           <TabsContent value="devolvidos"><AbaDevolvidos pedidos={devolvidos} /></TabsContent>
-          <TabsContent value="busca"><AbaBusca /></TabsContent>
+          <TabsContent value="busca"><AbaBusca setor={setor} /></TabsContent>
           <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
           {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} email={session.user.email ?? ""} /></TabsContent>}
           {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
