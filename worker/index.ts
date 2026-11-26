@@ -1,20 +1,21 @@
 import { loginParaEmail, SENHA_INICIAL } from "../src/lib/login";
 
-interface R2BucketLike {
-  put(key: string, value: ReadableStream | ArrayBuffer | string, options?: { httpMetadata?: { contentType?: string; contentEncoding?: string } }): Promise<unknown>;
-  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string; uploaded?: Date }[]; truncated: boolean; cursor?: string }>;
-  delete(keys: string | string[]): Promise<void>;
+interface KVNamespaceLike {
+  put(key: string, value: string): Promise<void>;
+  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
+  delete(key: string): Promise<void>;
 }
 export interface Env {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
-  BACKUPS?: R2BucketLike;
+  BACKUPS?: KVNamespaceLike;
   ASSETS: { fetch(r: Request): Promise<Response> };
 }
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const TABLES = ["pedidos", "pedido_eventos", "pedidos_parados_retirados", "acessos", "profiles", "administradores", "monitoramento_banco"] as const;
 const DAY = 86400000;
+const KV_MAX_BYTES = 25 * 1024 * 1024;
 const dateKey = (d = new Date()) => d.toISOString().slice(0, 10);
 
 function serviceHeaders(env: Env): Record<string, string> {
@@ -35,24 +36,36 @@ async function readTable(url: string, headers: Record<string, string>, table: st
   }
   return rows;
 }
-async function writeGzip(bucket: R2BucketLike, key: string, value: unknown): Promise<number> {
-  const raw = new TextEncoder().encode(JSON.stringify(value));
-  const compressed = new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"));
-  await bucket.put(key, compressed, { httpMetadata: { contentType: "application/gzip", contentEncoding: "gzip" } });
-  return raw.byteLength;
+async function writeJson(kv: KVNamespaceLike, key: string, value: unknown): Promise<number> {
+  const text = JSON.stringify(value);
+  const bytes = new TextEncoder().encode(text).byteLength;
+  if (bytes > KV_MAX_BYTES) throw new Error(`O backup de ${key} passou do limite de 25 MB do Workers KV.`);
+  await kv.put(key, text);
+  return bytes;
 }
-async function cleanOldBackups(bucket: R2BucketLike): Promise<void> {
+async function cleanOldBackups(kv: KVNamespaceLike): Promise<void> {
   const cutoff = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
   let cursor: string | undefined;
   do {
-    const page = await bucket.list({ prefix: "daily/", cursor, limit: 1000 });
-    const expired = page.objects.filter((o) => {
-      const match = o.key.match(/^daily\/(\d{4}-\d{2}-\d{2})\//);
-      return match ? match[1] < cutoff : false;
-    }).map((o) => o.key);
-    if (expired.length) await bucket.delete(expired);
-    cursor = page.truncated ? page.cursor : undefined;
+    const page = await kv.list({ prefix: "daily/", cursor, limit: 1000 });
+    for (const { name } of page.keys) {
+      const match = name.match(/^daily\/(\d{4}-\d{2}-\d{2})\//);
+      if (match && match[1] < cutoff) await kv.delete(name);
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
+}
+async function latestManifestKey(kv: KVNamespaceLike): Promise<string | null> {
+  let cursor: string | undefined;
+  let latest: string | null = null;
+  do {
+    const page = await kv.list({ prefix: "daily/", cursor, limit: 1000 });
+    for (const { name } of page.keys) {
+      if (name.endsWith("/manifest.json") && (!latest || name > latest)) latest = name;
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return latest;
 }
 async function captureSnapshot(env: Env): Promise<void> {
   const url = env.SUPABASE_URL.replace(/\/$/, "");
@@ -80,21 +93,21 @@ async function captureSnapshot(env: Env): Promise<void> {
 }
 
 async function createBackup(env: Env): Promise<{ key: string; files: number; uncompressed_bytes: number }> {
-  if (!env.BACKUPS) throw new Error("Configure o bucket R2 BACKUPS no Cloudflare antes de ativar os backups.");
+  if (!env.BACKUPS) throw new Error("Configure o namespace KV BACKUPS no Cloudflare antes de ativar os backups.");
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Credenciais do Supabase ausentes no Worker.");
   const url = env.SUPABASE_URL.replace(/\/$/, "");
   const headers = serviceHeaders(env);
   const day = dateKey();
   let files = 0;
-  let uncompressed = 0;
+  let total = 0;
   const manifest: { table: string; rows: number; key: string; bytes: number }[] = [];
   for (const table of TABLES) {
     const rows = await readTable(url, headers, table);
-    const key = `daily/${day}/${table}.json.gz`;
-    const bytes = await writeGzip(env.BACKUPS, key, rows);
+    const key = `daily/${day}/${table}.json`;
+    const bytes = await writeJson(env.BACKUPS, key, rows);
     manifest.push({ table, rows: rows.length, key, bytes });
     files++;
-    uncompressed += bytes;
+    total += bytes;
   }
   // Inclui metadados de identidade; hashes de senha não são exportáveis pela API Admin do Supabase.
   const users: unknown[] = [];
@@ -105,21 +118,21 @@ async function createBackup(env: Env): Promise<{ key: string; files: number; unc
     users.push(...body.users);
     if (body.users.length < 200) break;
   }
-  const usersKey = `daily/${day}/auth_users_metadata.json.gz`;
-  const usersBytes = await writeGzip(env.BACKUPS, usersKey, users);
+  const usersKey = `daily/${day}/auth_users_metadata.json`;
+  const usersBytes = await writeJson(env.BACKUPS, usersKey, users);
   manifest.push({ table: "auth_users_metadata", rows: users.length, key: usersKey, bytes: usersBytes });
   files++;
-  uncompressed += usersBytes;
+  total += usersBytes;
   const manifestKey = `daily/${day}/manifest.json`;
   await env.BACKUPS.put(manifestKey, JSON.stringify({
     created_at: new Date().toISOString(),
     project: new URL(url).host,
-    format: "JSON gzip, one object per table",
+    format: "JSON, one array per table",
     note: "Auth user metadata only; passwords/password hashes are not included.",
     files: manifest,
-  }, null, 2), { httpMetadata: { contentType: "application/json" } });
+  }, null, 2));
   await cleanOldBackups(env.BACKUPS);
-  return { key: manifestKey, files, uncompressed_bytes: uncompressed };
+  return { key: manifestKey, files, uncompressed_bytes: total };
 }
 async function isAdmin(request: Request, env: Env): Promise<boolean> {
   const token = request.headers.get("Authorization");
@@ -153,9 +166,8 @@ async function adminApi(request: Request, env: Env): Promise<Response> {
     const database = await response.json();
     let latestBackup: string | null = null;
     if (env.BACKUPS) {
-      const list = await env.BACKUPS.list({ prefix: "daily/", limit: 1000 });
-      latestBackup = list.objects.filter((o) => o.key.endsWith("/manifest.json"))
-        .map((o) => o.key).sort().at(-1) ?? null;
+      try { latestBackup = await latestManifestKey(env.BACKUPS); }
+      catch { latestBackup = null; }
     }
     const historyResponse = await fetch(`${url}/rest/v1/monitoramento_banco?select=capturado_em,banco_bytes,pedidos,eventos,retiradas,acessos&order=capturado_em.desc&limit=30`, { headers });
     if (!historyResponse.ok) return json({ error: "Não foi possível consultar o histórico de crescimento." }, 503);
