@@ -183,7 +183,7 @@ export default {
   if(path==="/api/admin/monitor" || path==="/api/admin/backup") { try{return await adminApi(r,env);}catch{return json({error:"Falha ao consultar recurso administrativo."},502);} }
   return env.ASSETS.fetch(r);
  },
- async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+ async scheduled(_event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
   ctx.waitUntil(createBackup(env).catch((e) => { console.error("Backup diário falhou:", e); throw e; }));
  }
 };
