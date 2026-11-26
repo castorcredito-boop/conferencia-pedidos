@@ -88,6 +88,21 @@ function PainelInfraestrutura() {
             <p className="text-sm font-medium">Tamanho por tabela</p>
             {data.database.tabelas.map((t) => <div key={t.tabela} className="flex justify-between gap-3 text-sm"><span>{t.tabela}</span><span className="font-mono text-muted-foreground">{formatBytes(t.bytes)}</span></div>)}
           </div>
+          <div className="space-y-2 border-t pt-3">
+            <p className="text-sm font-medium">Evolução diária do banco</p>
+            {data.history.length === 0 ? <p className="text-xs text-muted-foreground">O histórico começará a ser preenchido após a primeira execução diária do Worker.</p> : (
+              <div className="space-y-2">
+                {data.history.slice(0, 7).reverse().map((item) => {
+                  const max = Math.max(...data.history.slice(0, 7).map((point) => point.banco_bytes), 1);
+                  return <div key={item.capturado_em} className="grid grid-cols-[6rem_1fr_5rem] items-center gap-2 text-xs">
+                    <span className="text-muted-foreground">{new Date(item.capturado_em).toLocaleDateString("pt-BR")}</span>
+                    <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(1, item.banco_bytes / max * 100)}%` }} /></div>
+                    <span className="text-right font-mono">{formatBytes(item.banco_bytes)}</span>
+                  </div>;
+                })}
+              </div>
+            )}
+          </div>
           <p className="text-xs text-muted-foreground">Medição: {new Date(data.database.capturado_em).toLocaleString("pt-BR")}</p>
           <div className="border-t pt-3 space-y-2">
             <div className="flex items-center gap-2"><HardDriveDownload className="size-4" /><span className="text-sm font-medium">Backup independente</span></div>
