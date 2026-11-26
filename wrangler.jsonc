@@ -4,9 +4,6 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-21",
   "workers_dev": true,
-  "kv_namespaces": [
-    { "binding": "BACKUPS", "id": "343e6ad4bf08458c8c0d77353dc7dc43" }
-  ],
   "triggers": { "crons": ["0 5 * * *"] },
   "assets": {
     "directory": "./dist",
