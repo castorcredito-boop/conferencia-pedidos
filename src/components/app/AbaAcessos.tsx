@@ -19,6 +19,7 @@ type MonitorData = {
     acessos: number;
     tabelas: { tabela: string; bytes: number }[];
   };
+  history: { capturado_em: string; banco_bytes: number; pedidos: number; eventos: number; retiradas: number; acessos: number }[];
   latest_backup: string | null;
   backup_configured: boolean;
 };
