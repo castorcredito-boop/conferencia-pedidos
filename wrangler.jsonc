@@ -1,10 +1,4 @@
 {
- "$schema": "node_modules/wrangler/config-schema.json",
- "name": "conferencia-pedidos",
- "main": "worker/index.ts",
- "compatibility_date": "2026-10-21",
- "workers_dev": true,
- {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "conferencia-pedidos",
   "main": "worker/index.ts",
@@ -20,7 +14,4 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   }
-}
- "triggers": { "crons": ["0 5 * * *"] },
- "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] }
 }
