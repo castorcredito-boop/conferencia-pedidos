@@ -671,19 +671,31 @@ export function AbaBusca({ setor }: { setor: Setor }) {
   async function buscar(e: React.FormEvent) {
     e.preventDefault();
     setCarregando(true);
+    setEventos([]);
+    setBuscado(null);
     try {
+      const colunasHistorico = "id,numero,acao,detalhe,setor,usuario_email,created_at,empresa_codigo";
+      const encontrados: Evento[] = [];
+
       if (modo === "numero") {
         const n = limparNumero(termo);
-        if (!n) return;
-        let consulta = supabase.from("pedido_eventos").select("*").eq("numero", n);
-        if (empresaFiltro === "sem_empresa") consulta = consulta.is("empresa_codigo", null);
-        else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
-        const { data, error } = await consulta.order("created_at", { ascending: false });
-        if (error) throw error;
-        const historicoVisivel = (data ?? []).filter((evento) =>
-          evento.acao !== "Pedido retirado da lista de Pedidos parados" || setor === "FINANCEIRO"
-        );
-        setEventos(historicoVisivel);
+        if (!n) {
+          toast.error("Informe o número do pedido.");
+          return;
+        }
+        for (let pagina = 0; ; pagina++) {
+          let consulta = supabase.from("pedido_eventos").select(colunasHistorico)
+            .eq("numero", n);
+          if (empresaFiltro === "sem_empresa") consulta = consulta.is("empresa_codigo", null);
+          else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
+          if (setor !== "FINANCEIRO") consulta = consulta.neq("acao", "Pedido retirado da lista de Pedidos parados");
+          const { data, error } = await consulta.order("created_at", { ascending: false })
+            .range(pagina * 500, pagina * 500 + 499);
+          if (error) throw error;
+          encontrados.push(...((data ?? []) as Evento[]));
+          if (!data || data.length < 500) break;
+        }
+        setEventos(encontrados);
         setBuscado(`Pedido ${n}`);
         return;
       }
@@ -693,35 +705,32 @@ export function AbaBusca({ setor }: { setor: Setor }) {
         return;
       }
 
-      // Usa o início do dia no fuso horário local do navegador e consulta somente esse dia.
+      // Intervalo local fechado-aberto: respeita o fuso do usuário e usa o índice de created_at.
       const inicioLocal = new Date(`${dataDia}T00:00:00`);
       const fimLocal = new Date(inicioLocal);
       fimLocal.setDate(fimLocal.getDate() + 1);
       const inicio = inicioLocal.toISOString();
       const fim = fimLocal.toISOString();
 
-      const encontrados: Evento[] = [];
+      const acoes = modo === "envio"
+        ? ["acao.ilike.%Enviado para%", "acao.ilike.%Reenviado para%", "acao.ilike.%Envio confirmado%"]
+        : ["acao.ilike.%Recebimento físico confirmado%", "acao.ilike.%Envio confirmado%"];
+      if (setor === "FINANCEIRO") acoes.push("acao.eq.Pedido retirado da lista de Pedidos parados");
+
       for (let pagina = 0; ; pagina++) {
-        let consulta = supabase.from("pedido_eventos").select("*")
-          .gte("created_at", inicio).lt("created_at", fim);
+        let consulta = supabase.from("pedido_eventos").select(colunasHistorico)
+          .gte("created_at", inicio).lt("created_at", fim)
+          .or(acoes.join(","));
         if (empresaFiltro === "sem_empresa") consulta = consulta.is("empresa_codigo", null);
         else if (empresaFiltro !== "todas") consulta = consulta.eq("empresa_codigo", empresaFiltro);
         const { data, error } = await consulta.order("created_at", { ascending: false })
-          .range(pagina * 1000, pagina * 1000 + 999);
+          .range(pagina * 500, pagina * 500 + 499);
         if (error) throw error;
-        encontrados.push(...(data ?? []));
-        if (!data || data.length < 1000) break;
+        encontrados.push(...((data ?? []) as Evento[]));
+        if (!data || data.length < 500) break;
       }
 
-      const filtrados = encontrados.filter((ev) => {
-        const eventoRetirada = ev.acao === "Pedido retirado da lista de Pedidos parados";
-        if (eventoRetirada && setor !== "FINANCEIRO") return false;
-        if (eventoRetirada) return true;
-        return modo === "envio"
-          ? ev.acao.includes("Enviado para") || ev.acao.includes("Reenviado para") || ev.acao.includes("Envio confirmado")
-          : ev.acao.includes("Recebimento físico confirmado") || ev.acao.includes("Envio confirmado");
-      });
-      setEventos(filtrados);
+      setEventos(encontrados);
       setBuscado(`${modo === "envio" ? "Envios" : "Recebimentos"} em ${dataDia.split("-").reverse().join("/")}`);
     } catch (error) {
       toast.error("Não foi possível concluir. Confira sua conexão, acesso e tente novamente.");
