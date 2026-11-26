@@ -1,6 +1,142 @@
 import { loginParaEmail, SENHA_INICIAL } from "../src/lib/login";
-export interface Env { SUPABASE_URL: string; SUPABASE_ANON_KEY: string; SUPABASE_SERVICE_ROLE_KEY: string; ASSETS: { fetch(r: Request): Promise<Response> } }
+
+interface R2BucketLike {
+  put(key: string, value: ReadableStream | ArrayBuffer | string, options?: { httpMetadata?: { contentType?: string; contentEncoding?: string } }): Promise<unknown>;
+  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string; uploaded?: Date }[]; truncated: boolean; cursor?: string }>;
+  delete(keys: string | string[]): Promise<void>;
+}
+export interface Env {
+  SUPABASE_URL: string;
+  SUPABASE_ANON_KEY: string;
+  SUPABASE_SERVICE_ROLE_KEY: string;
+  BACKUPS?: R2BucketLike;
+  ASSETS: { fetch(r: Request): Promise<Response> };
+}
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const TABLES = ["pedidos", "pedido_eventos", "pedidos_parados_retirados", "acessos", "profiles", "administradores"] as const;
+const DAY = 86400000;
+const dateKey = (d = new Date()) => d.toISOString().slice(0, 10);
+
+function serviceHeaders(env: Env): Record<string, string> {
+  const h: Record<string, string> = { apikey: env.SUPABASE_SERVICE_ROLE_KEY };
+  if (!env.SUPABASE_SERVICE_ROLE_KEY.startsWith("sb_secret_")) h.Authorization = `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`;
+  return h;
+}
+async function readTable(url: string, headers: Record<string, string>, table: string): Promise<unknown[]> {
+  const rows: unknown[] = [];
+  for (let start = 0; ; start += 1000) {
+    const response = await fetch(`${url}/rest/v1/${table}?select=*`, {
+      headers: { ...headers, Range: `${start}-${start + 999}`, "Range-Unit": "items" },
+    });
+    if (!response.ok) throw new Error(`Backup da tabela ${table} falhou (HTTP ${response.status}).`);
+    const page = await response.json() as unknown[];
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  return rows;
+}
+async function writeGzip(bucket: R2BucketLike, key: string, value: unknown): Promise<number> {
+  const raw = new TextEncoder().encode(JSON.stringify(value));
+  const compressed = new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"));
+  await bucket.put(key, compressed, { httpMetadata: { contentType: "application/gzip", contentEncoding: "gzip" } });
+  return raw.byteLength;
+}
+async function cleanOldBackups(bucket: R2BucketLike): Promise<void> {
+  const cutoff = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix: "daily/", cursor, limit: 1000 });
+    const expired = page.objects.filter((o) => {
+      const match = o.key.match(/^daily\/(\d{4}-\d{2}-\d{2})\//);
+      return match ? match[1] < cutoff : false;
+    }).map((o) => o.key);
+    if (expired.length) await bucket.delete(expired);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}
+async function createBackup(env: Env): Promise<{ key: string; files: number; uncompressed_bytes: number }> {
+  if (!env.BACKUPS) throw new Error("Configure o bucket R2 BACKUPS no Cloudflare antes de ativar os backups.");
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Credenciais do Supabase ausentes no Worker.");
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = serviceHeaders(env);
+  const day = dateKey();
+  let files = 0;
+  let uncompressed = 0;
+  const manifest: { table: string; rows: number; key: string; bytes: number }[] = [];
+  for (const table of TABLES) {
+    const rows = await readTable(url, headers, table);
+    const key = `daily/${day}/${table}.json.gz`;
+    const bytes = await writeGzip(env.BACKUPS, key, rows);
+    manifest.push({ table, rows: rows.length, key, bytes });
+    files++;
+    uncompressed += bytes;
+  }
+  // Inclui metadados de identidade; hashes de senha não são exportáveis pela API Admin do Supabase.
+  const users: unknown[] = [];
+  for (let page = 1; ; page++) {
+    const response = await fetch(`${url}/auth/v1/admin/users?page=${page}&per_page=200`, { headers });
+    if (!response.ok) throw new Error(`Backup dos metadados de usuários falhou (HTTP ${response.status}).`);
+    const body = await response.json() as { users: unknown[] };
+    users.push(...body.users);
+    if (body.users.length < 200) break;
+  }
+  const usersKey = `daily/${day}/auth_users_metadata.json.gz`;
+  const usersBytes = await writeGzip(env.BACKUPS, usersKey, users);
+  manifest.push({ table: "auth_users_metadata", rows: users.length, key: usersKey, bytes: usersBytes });
+  files++;
+  uncompressed += usersBytes;
+  const manifestKey = `daily/${day}/manifest.json`;
+  await env.BACKUPS.put(manifestKey, JSON.stringify({
+    created_at: new Date().toISOString(),
+    project: new URL(url).host,
+    format: "JSON gzip, one object per table",
+    note: "Auth user metadata only; passwords/password hashes are not included.",
+    files: manifest,
+  }, null, 2), { httpMetadata: { contentType: "application/json" } });
+  await cleanOldBackups(env.BACKUPS);
+  return { key: manifestKey, files, uncompressed_bytes: uncompressed };
+}
+async function isAdmin(request: Request, env: Env): Promise<boolean> {
+  const token = request.headers.get("Authorization");
+  if (!token?.startsWith("Bearer ")) return false;
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = { apikey: env.SUPABASE_ANON_KEY, Authorization: token };
+  const user = await fetch(`${url}/auth/v1/user`, { headers });
+  if (!user.ok) return false;
+  const role = await fetch(`${url}/rest/v1/rpc/sou_admin`, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}",
+  });
+  return role.ok && await role.json() === true;
+}
+async function adminApi(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return json({ error: "Origem não permitida." }, 403);
+  if (!await isAdmin(request, env)) return json({ error: "Apenas o administrador pode acessar este recurso." }, 403);
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = serviceHeaders(env);
+  const path = new URL(request.url).pathname;
+  if (path === "/api/admin/backup") {
+    if (request.method !== "POST") return json({ error: "Método não permitido." }, 405);
+    try { return json({ ok: true, backup: await createBackup(env) }); }
+    catch (e) { return json({ error: e instanceof Error ? e.message : "Falha ao criar backup." }, 500); }
+  }
+  if (path === "/api/admin/monitor" && request.method === "GET") {
+    const response = await fetch(`${url}/rest/v1/rpc/admin_monitoramento`, {
+      method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}",
+    });
+    if (!response.ok) return json({ error: "Execute a migração de monitoramento no Supabase." }, 503);
+    const database = await response.json();
+    let latestBackup: string | null = null;
+    if (env.BACKUPS) {
+      const list = await env.BACKUPS.list({ prefix: "daily/", limit: 1000 });
+      latestBackup = list.objects.filter((o) => o.key.endsWith("/manifest.json"))
+        .map((o) => o.key).sort().at(-1) ?? null;
+    }
+    return json({ database, latest_backup: latestBackup, backup_configured: !!env.BACKUPS });
+  }
+  return json({ error: "Não encontrado." }, 404);
+}
+
 export async function salvar(r: Request, env: Env): Promise<Response> {
  if (r.method !== "POST") return json({ error: "Método não permitido." },405);
  const origin=r.headers.get("Origin");
@@ -18,7 +154,6 @@ export async function salvar(r: Request, env: Env): Promise<Response> {
  const d=input as {login:unknown;setor:unknown};
  const email=typeof d.login==='string' && d.login.length<=254 ? loginParaEmail(d.login):null;
  if (!email || (d.setor!==null && !['FINANCEIRO','COMERCIAL','LOGISTICA','ESTOFADOS'].includes(String(d.setor)))) return json({error:"Login ou setor inválido."},400);
- // Privileged credentials are used only after session and admin verification.
  const headers:Record<string,string>={apikey:env.SUPABASE_SERVICE_ROLE_KEY,"Content-Type":"application/json"};
  if (!env.SUPABASE_SERVICE_ROLE_KEY.startsWith('sb_secret_')) headers.Authorization=`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`;
  let id:string|null=null;
@@ -41,7 +176,14 @@ export async function salvar(r: Request, env: Env): Promise<Response> {
  if(!access.ok)return json({error:"Senha criada/resetada, mas faltou salvar o setor. Execute a atualização SQL e repita."},502);
  return json({ok:true,criado});
 }
-export default { async fetch(r:Request,env:Env):Promise<Response> {
- if(new URL(r.url).pathname!=='/api/usuarios')return env.ASSETS.fetch(r);
- try{return await salvar(r,env);}catch{return json({error:"Não foi possível concluir agora. Tente novamente."},502);}
-} };
+export default {
+ async fetch(r:Request,env:Env):Promise<Response> {
+  const path=new URL(r.url).pathname;
+  if(path==="/api/usuarios") { try{return await salvar(r,env);}catch{return json({error:"Não foi possível concluir agora. Tente novamente."},502);} }
+  if(path==="/api/admin/monitor" || path==="/api/admin/backup") { try{return await adminApi(r,env);}catch{return json({error:"Falha ao consultar recurso administrativo."},502);} }
+  return env.ASSETS.fetch(r);
+ },
+ async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  ctx.waitUntil(createBackup(env).catch((e) => { console.error("Backup diário falhou:", e); throw e; }));
+ }
+};
