@@ -54,6 +54,31 @@ async function cleanOldBackups(bucket: R2BucketLike): Promise<void> {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
 }
+async function captureSnapshot(env: Env): Promise<void> {
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = serviceHeaders(env);
+  const metricResponse = await fetch(`${url}/rest/v1/rpc/admin_monitoramento`, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}",
+  });
+  if (!metricResponse.ok) throw new Error("Não foi possível capturar as métricas do banco.");
+  const metric = await metricResponse.json() as {
+    capturado_em: string; banco_bytes: number; pedidos: number; eventos: number; retiradas: number; acessos: number;
+  };
+  const saved = await fetch(`${url}/rest/v1/monitoramento_banco`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({
+      capturado_em: metric.capturado_em,
+      banco_bytes: metric.banco_bytes,
+      pedidos: metric.pedidos,
+      eventos: metric.eventos,
+      retiradas: metric.retiradas,
+      acessos: metric.acessos,
+    }),
+  });
+  if (!saved.ok) throw new Error("Não foi possível guardar o histórico de crescimento do banco.");
+}
+
 async function createBackup(env: Env): Promise<{ key: string; files: number; uncompressed_bytes: number }> {
   if (!env.BACKUPS) throw new Error("Configure o bucket R2 BACKUPS no Cloudflare antes de ativar os backups.");
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Credenciais do Supabase ausentes no Worker.");
@@ -132,7 +157,10 @@ async function adminApi(request: Request, env: Env): Promise<Response> {
       latestBackup = list.objects.filter((o) => o.key.endsWith("/manifest.json"))
         .map((o) => o.key).sort().at(-1) ?? null;
     }
-    return json({ database, latest_backup: latestBackup, backup_configured: !!env.BACKUPS });
+    const historyResponse = await fetch(`${url}/rest/v1/monitoramento_banco?select=capturado_em,banco_bytes,pedidos,eventos,retiradas,acessos&order=capturado_em.desc&limit=30`, { headers });
+    if (!historyResponse.ok) return json({ error: "Não foi possível consultar o histórico de crescimento." }, 503);
+    const history = await historyResponse.json();
+    return json({ database, history, latest_backup: latestBackup, backup_configured: !!env.BACKUPS });
   }
   return json({ error: "Não encontrado." }, 404);
 }
