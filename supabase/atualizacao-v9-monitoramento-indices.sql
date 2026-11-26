@@ -15,6 +15,22 @@ CREATE INDEX IF NOT EXISTS pedidos_origem_status_data_idx
   ON public.pedidos (setor_origem, status, created_at DESC)
   WHERE excluido_em IS NULL;
 
+CREATE TABLE IF NOT EXISTS public.monitoramento_banco (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  capturado_em timestamptz NOT NULL DEFAULT now(),
+  banco_bytes bigint NOT NULL,
+  pedidos bigint NOT NULL,
+  eventos bigint NOT NULL,
+  retiradas bigint NOT NULL,
+  acessos bigint NOT NULL
+);
+ALTER TABLE public.monitoramento_banco ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.monitoramento_banco FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON TABLE public.monitoramento_banco TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.monitoramento_banco_id_seq TO service_role;
+CREATE INDEX IF NOT EXISTS monitoramento_banco_capturado_idx
+  ON public.monitoramento_banco (capturado_em DESC);
+
 CREATE OR REPLACE FUNCTION public.admin_monitoramento()
 RETURNS jsonb
 LANGUAGE plpgsql
