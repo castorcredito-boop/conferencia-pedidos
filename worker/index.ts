@@ -13,7 +13,7 @@ export interface Env {
   ASSETS: { fetch(r: Request): Promise<Response> };
 }
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-const TABLES = ["pedidos", "pedido_eventos", "pedidos_parados_retirados", "acessos", "profiles", "administradores"] as const;
+const TABLES = ["pedidos", "pedido_eventos", "pedidos_parados_retirados", "acessos", "profiles", "administradores", "monitoramento_banco"] as const;
 const DAY = 86400000;
 const dateKey = (d = new Date()) => d.toISOString().slice(0, 10);
 
