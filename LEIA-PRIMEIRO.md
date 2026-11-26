@@ -66,6 +66,23 @@ Se salvar pedir publicação, confirme. Não copie valores do Lovable: use os do
 
 O novo wrangler.jsonc configura o site e a administração segura no mesmo endereço. Não precisa instalar programas ou ativar plano pago.
 
+## 4.1 Monitoramento administrativo e backup independente
+
+Esta versão adiciona na aba **Acessos** um painel visível somente ao administrador, com tamanho atual do banco, quantidade de pedidos/eventos/acessos, tamanho por tabela e atualização automática a cada minuto. O painel usa a função `admin_monitoramento()`, criada pela migração `supabase/atualizacao-v9-monitoramento-indices.sql`.
+
+Para ativar os backups automáticos:
+
+1. No Cloudflare, abra **R2 Object Storage** e crie um bucket privado chamado exatamente `conferencia-pedidos-backups`.
+2. Em **Workers & Pages → conferencia-pedidos → Settings → Bindings**, adicione um binding do tipo **R2 bucket** com variável `BACKUPS` apontando para esse bucket.
+3. Publique a versão atualizada do Worker. O `wrangler.jsonc` agenda o backup diário às 05:00 UTC (02:00 no horário de Brasília).
+4. Na aba **Acessos**, o administrador verá o status do bucket e poderá executar um backup manual para validar a configuração.
+
+Cada execução cria arquivos JSON compactados em gzip para pedidos, eventos, retiradas, acessos, perfis, administradores e metadados de usuários do Supabase Auth, além de um manifesto. A retenção automática mantém 30 dias de arquivos no R2. Os dados de autenticação incluem metadados e identificadores, mas **não incluem senhas nem hashes de senha**; após uma restauração, credenciais devem ser redefinidas conforme o procedimento do Supabase.
+
+O R2 é independente do banco Supabase, mas permanece na conta Cloudflare da empresa. Para proteção contra perda de acesso à conta Cloudflare, mantenha também uma cópia periódica fora dessa conta. O backup não é uma restauração automática: em incidente, restaure primeiro em um projeto Supabase de recuperação, confira relações e contagens e só então planeje a substituição do banco de produção.
+
+A função administrativa de métricas não é acessível por usuários comuns. O Worker valida a sessão e o privilégio administrativo antes de retornar métricas ou aceitar um backup manual. O backup agendado é executado pelo próprio Worker sem depender de sessão de usuário.
+
 ## 5. Substituir arquivos no GitHub
 
 Abra `castorcredito-boop/conferencia-pedidos` → **Add file → Upload files**. Arraste o CONTEÚDO deste pacote (pastas src, public, worker, supabase e arquivos da raiz). Não envie o ZIP nem uma pasta externa contendo tudo.
