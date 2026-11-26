@@ -142,7 +142,7 @@ async function adminApi(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path === "/api/admin/backup") {
     if (request.method !== "POST") return json({ error: "Método não permitido." }, 405);
-    try { return json({ ok: true, backup: await createBackup(env) }); }
+    try { await captureSnapshot(env); return json({ ok: true, backup: await createBackup(env) }); }
     catch (e) { return json({ error: e instanceof Error ? e.message : "Falha ao criar backup." }, 500); }
   }
   if (path === "/api/admin/monitor" && request.method === "GET") {
@@ -212,6 +212,6 @@ export default {
   return env.ASSETS.fetch(r);
  },
  async scheduled(_event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
-  ctx.waitUntil(createBackup(env).catch((e) => { console.error("Backup diário falhou:", e); throw e; }));
+  ctx.waitUntil((async () => { await captureSnapshot(env); await createBackup(env); })().catch((e) => { console.error("Monitoramento/backup diário falhou:", e); }));
  }
 };
