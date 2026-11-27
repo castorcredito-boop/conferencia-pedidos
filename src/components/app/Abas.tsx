@@ -170,6 +170,7 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
   const qc = useQueryClient();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [filtro, setFiltro] = useState("");
+  const [filtroEmpresa, setFiltroEmpresa] = useState<"todas" | EmpresaCodigo>("todas");
   const [devolver, setDevolver] = useState<Pedido | null>(null);
   const [motivo, setMotivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -202,7 +203,14 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
     qc.invalidateQueries({ queryKey: ["pedidos"] });
   }
 
-  const visiveis = pedidos.filter((p) => p.numero.includes(limparNumero(filtro)));
+  const visiveis = pedidos.filter((p) =>
+    (filtroEmpresa === "todas" || p.empresa_codigo === filtroEmpresa) &&
+    p.numero.includes(limparNumero(filtro))
+  );
+  const totaisPorEmpresa = EMPRESAS.map((empresa) => ({
+    ...empresa,
+    quantidade: pedidos.filter((p) => p.empresa_codigo === empresa.codigo).length,
+  }));
   const selecionaveis = visiveis.filter((p) => !!p.empresa_codigo);
   const todos = selecionaveis.length > 0 && selecionaveis.every((p) => sel.has(p.id));
 
@@ -260,7 +268,18 @@ export function AbaConferencia({ pedidos, email, setor }: { pedidos: Pedido[]; e
         </div>
       }
     >
-      {visiveis.length === 0 ? <Vazio texto="Sua fila está vazia." /> : (
+      <div className="mb-3 flex flex-wrap gap-2">
+        <Button size="sm" variant={filtroEmpresa === "todas" ? "default" : "outline"} onClick={() => setFiltroEmpresa("todas")}>
+          Todos ({pedidos.length})
+        </Button>
+        {totaisPorEmpresa.map((empresa) => (
+          <Button key={empresa.codigo} size="sm" variant={filtroEmpresa === empresa.codigo ? "default" : "outline"} onClick={() => setFiltroEmpresa(empresa.codigo)}>
+            {empresa.nome} ({empresa.quantidade})
+          </Button>
+        ))}
+        <span className="self-center text-xs text-muted-foreground">Total geral: {pedidos.length} pedido(s)</span>
+      </div>
+      {visiveis.length === 0 ? <Vazio texto="Sua fila está vazia para este filtro." /> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
@@ -794,75 +813,138 @@ export function AbaBusca({ setor }: { setor: Setor }) {
   );
 }
 
-/* ---------------- Registros ---------------- */
-export function AbaRegistros({ pedidos, setor }: { pedidos: Pedido[]; setor: Setor }) {
-  const [status, setStatus] = useState<"todos" | StatusPedido>("todos");
-  const [filtro, setFiltro] = useState("");
+/* ---------------- Consulta diária do setor ---------------- */
+export function AbaConsultaDiaria({ setor }: { setor: Setor }) {
+  const hoje = new Date();
+  const hojeLocal = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+  const [dataDia, setDataDia] = useState(hojeLocal);
+  const [envios, setEnvios] = useState<Evento[]>([]);
+  const [recebimentos, setRecebimentos] = useState<Evento[]>([]);
+  const [buscado, setBuscado] = useState(false);
+  const [carregando, setCarregando] = useState(false);
 
-  const meus = useMemo(() => {
-    const hoje = new Date();
-    const ano = hoje.getFullYear();
-    const mes = hoje.getMonth();
-    const dia = hoje.getDate();
+  async function consultarEventos(acoes: string[], inicio: string, fim: string): Promise<Evento[]> {
+    const encontrados: Evento[] = [];
+    for (let pagina = 0; ; pagina++) {
+      const { data, error } = await supabase.from("pedido_eventos")
+        .select("id,pedido_id,numero,empresa_codigo,acao,detalhe,setor,usuario_email,created_at")
+        .eq("setor", setor)
+        .gte("created_at", inicio)
+        .lt("created_at", fim)
+        .or(acoes.join(","))
+        .order("created_at", { ascending: false })
+        .range(pagina * 500, pagina * 500 + 499);
+      if (error) throw error;
+      encontrados.push(...((data ?? []) as Evento[]));
+      if (!data || data.length < 500) break;
+    }
+    return encontrados;
+  }
 
-    return pedidos.filter((p) => {
-      // 1. Somente pedidos originados pelo setor do usuário logado
-      if (p.setor_origem !== setor) return false;
+  async function buscar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!dataDia) {
+      toast.error("Selecione um dia para realizar a consulta.");
+      return;
+    }
+    setCarregando(true);
+    setBuscado(false);
+    try {
+      const inicioLocal = new Date(`${dataDia}T00:00:00`);
+      const fimLocal = new Date(inicioLocal);
+      fimLocal.setDate(fimLocal.getDate() + 1);
+      const inicio = inicioLocal.toISOString();
+      const fim = fimLocal.toISOString();
 
-      // 2. Somente pedidos com data de hoje
-      if (!p.created_at) return false;
-      const dataCriacao = new Date(p.created_at);
-      return (
-        dataCriacao.getFullYear() === ano &&
-        dataCriacao.getMonth() === mes &&
-        dataCriacao.getDate() === dia
-      );
+      const [listaEnvios, listaRecebimentos] = await Promise.all([
+        consultarEventos(["acao.ilike.%Enviado para%", "acao.ilike.%Reenviado para%", "acao.ilike.%Envio confirmado%"], inicio, fim),
+        consultarEventos(["acao.ilike.%Recebimento físico confirmado%", "acao.ilike.%Envio confirmado%"], inicio, fim),
+      ]);
+      setEnvios(listaEnvios);
+      setRecebimentos(listaRecebimentos);
+      setBuscado(true);
+    } catch (error) {
+      toast.error("Não foi possível consultar os pedidos do dia. Confira sua conexão e tente novamente.");
+      console.error(error);
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  const pedidosUnicos = (lista: Evento[]) => {
+    const vistos = new Set<string>();
+    return lista.filter((evento) => {
+      if (vistos.has(evento.pedido_id)) return false;
+      vistos.add(evento.pedido_id);
+      return true;
     });
-  }, [pedidos, setor]);
+  };
+  const enviosUnicos = pedidosUnicos(envios);
+  const recebimentosUnicos = pedidosUnicos(recebimentos);
+  const dataFormatada = dataDia.split("-").reverse().join("/");
 
-  const visiveis = meus.filter((p) => (status === "todos" || p.status === status) && p.numero.includes(limparNumero(filtro)));
+  function listaEventos(lista: Evento[], vazio: string) {
+    const unicos = pedidosUnicos(lista);
+    return unicos.length === 0 ? <Vazio texto={vazio} /> : (
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
+            <tr><th className="pb-2">Empresa</th><th className="pb-2">Pedido</th><th className="pb-2">Movimentação</th><th className="pb-2">Data e hora</th><th className="pb-2">Usuário</th></tr>
+          </thead>
+          <tbody className="divide-y">
+            {unicos.map((evento) => (
+              <tr key={evento.id}>
+                <td className="py-2 font-medium">{empresaLabel(evento.empresa_codigo)}</td>
+                <td className="py-2"><Num v={evento.numero} /></td>
+                <td className="py-2">{evento.acao}</td>
+                <td className="py-2 text-xs text-muted-foreground">{formatarData(evento.created_at)}</td>
+                <td className="py-2 text-xs text-muted-foreground">{emailParaLogin(evento.usuario_email ?? "")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
   return (
-    <Painel
-      titulo={`Registros do setor (${visiveis.length})`}
-      acoes={
-        <div className="flex flex-wrap gap-2">
-          <Input className="h-9 w-36 font-mono" placeholder="Filtrar nº" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
-          <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-            <SelectTrigger className="h-9 w-44"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos os status</SelectItem>
-              <SelectItem value="aguardando">Aguardando</SelectItem>
-              <SelectItem value="devolvido">Devolvidos</SelectItem>
-              <SelectItem value="confirmado">Confirmados</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button size="sm" variant="outline" onClick={() => exportarCsv(visiveis, `pedidos-${setor.toLowerCase()}.csv`)}>
-            <Download className="size-4" /> Excel
+    <div className="grid gap-4">
+      <Painel titulo={`Consulta diária · ${SETOR_LABEL[setor]}`}>
+        <form onSubmit={buscar} className="flex flex-wrap items-end gap-3">
+          <div className="grid gap-1">
+            <Label>Data da consulta</Label>
+            <Input type="date" required value={dataDia} onChange={(e) => setDataDia(e.target.value)} />
+          </div>
+          <Button type="submit" disabled={carregando}>
+            <Search className="size-4" /> {carregando ? "Consultando..." : "Consultar dia"}
           </Button>
-        </div>
-      }
-    >
-      {visiveis.length === 0 ? <Vazio texto="Nenhum registro." /> : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <tr><th className="pb-2">Empresa</th><th className="pb-2">Pedido</th><th className="pb-2">Origem → Destino</th><th className="pb-2">Status</th><th className="pb-2">Atualizado</th><th className="pb-2">Detalhe</th></tr>
-            </thead>
-            <tbody className="divide-y">
-              {[...visiveis].reverse().slice(0, 500).map((p) => (
-                <tr key={p.id} className="align-top">
-                  <td className="py-2 font-medium">{empresaLabel(p.empresa_codigo)}</td>
-                  <td className="py-2"><Num v={p.numero} /></td>
-                  <td className="py-2">{SETOR_LABEL[p.setor_origem]} → {SETOR_LABEL[p.setor_destino]}</td>
-                  <td className="py-2"><StatusBadge status={p.status} /></td>
-                  <td className="py-2 text-xs text-muted-foreground">{formatarData(p.updated_at)}</td>
-                  <td className="max-w-xs py-2 text-muted-foreground">{p.status === "devolvido" ? p.devolutiva : p.observacao}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        </form>
+        {buscado && (
+          <>
+            <p className="mt-4 text-sm text-muted-foreground">Movimentações de {dataFormatada} · {SETOR_LABEL[setor]}</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border bg-muted/30 p-3">
+                <p className="text-xs uppercase tracking-wider text-muted-foreground">Pedidos enviados</p>
+                <p className="mt-1 font-mono text-2xl font-semibold">{enviosUnicos.length}</p>
+              </div>
+              <div className="rounded-lg border bg-muted/30 p-3">
+                <p className="text-xs uppercase tracking-wider text-muted-foreground">Pedidos recebidos e confirmados</p>
+                <p className="mt-1 font-mono text-2xl font-semibold">{recebimentosUnicos.length}</p>
+              </div>
+            </div>
+          </>
+        )}
+      </Painel>
+      {buscado && (
+        <>
+          <Painel titulo={`Enviados pelo setor · ${enviosUnicos.length}`}>
+            {listaEventos(envios, "Nenhum pedido enviado pelo setor nesta data.")}
+          </Painel>
+          <Painel titulo={`Recebidos e confirmados pelo setor · ${recebimentosUnicos.length}`}>
+            {listaEventos(recebimentos, "Nenhum pedido recebido e confirmado pelo setor nesta data.")}
+          </Painel>
+        </>
       )}
-    </Painel>
+    </div>
   );
 }
