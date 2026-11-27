@@ -858,7 +858,7 @@ export function AbaConsultaDiaria({ setor }: { setor: Setor }) {
 
       const [listaEnvios, listaRecebimentos] = await Promise.all([
         consultarEventos(["acao.ilike.%Enviado para%", "acao.ilike.%Reenviado para%", "acao.ilike.%Envio confirmado%"], inicio, fim),
-        consultarEventos(["acao.ilike.%Recebimento físico confirmado%", "acao.ilike.%Envio confirmado%"], inicio, fim),
+        consultarEventos(["acao.ilike.%Recebimento físico confirmado%"], inicio, fim),
       ]);
       setEnvios(listaEnvios);
       setRecebimentos(listaRecebimentos);

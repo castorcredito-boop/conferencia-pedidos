@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SETOR_LABEL, chavePedido, type Pedido, type Setor } from "@/lib/pedidos";
-import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaConsultaDiaria, AbaPendentesFinanceiro, AbaClassificarEmpresas } from "./Abas";
+import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaRegistros, AbaPendentesFinanceiro, AbaClassificarEmpresas } from "./Abas";
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
 import { emailParaLogin } from "@/lib/login";
@@ -219,7 +219,7 @@ export function Sistema({ session }: { session: Session }) {
             <TabsTrigger value="enviar">Enviar pedidos</TabsTrigger>
             <TabsTrigger value="devolvidos">Devolvidos ({devolvidos.length})</TabsTrigger>
             <TabsTrigger value="busca">Buscar pedido</TabsTrigger>
-            <TabsTrigger value="consulta-diaria">Consulta diária</TabsTrigger>
+            <TabsTrigger value="registros">Registros</TabsTrigger>
             {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro">Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
             {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsTrigger value="empresas-antigas">Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
             {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
@@ -228,7 +228,7 @@ export function Sistema({ session }: { session: Session }) {
           <TabsContent value="enviar"><AbaEnviar setor={setor} email={session.user.email ?? ""} pendentes={meusPendentes} /></TabsContent>
           <TabsContent value="devolvidos"><AbaDevolvidos pedidos={devolvidos} /></TabsContent>
           <TabsContent value="busca"><AbaBusca setor={setor} /></TabsContent>
-          <TabsContent value="consulta-diaria"><AbaConsultaDiaria setor={setor} /></TabsContent>
+          <TabsContent value="registros"><AbaRegistros pedidos={lista} setor={setor} /></TabsContent>
           {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} email={session.user.email ?? ""} /></TabsContent>}
           {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
           {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
