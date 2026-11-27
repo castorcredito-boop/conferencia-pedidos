@@ -4,6 +4,7 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-21",
   "workers_dev": true,
+  "previews": {},
   "triggers": { "crons": ["0 5 * * *"] },
   "assets": {
     "directory": "./dist",
