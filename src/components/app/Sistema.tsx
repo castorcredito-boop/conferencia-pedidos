@@ -48,7 +48,7 @@ export function Sistema({ session }: { session: Session }) {
   const agora = Date.now();
   const limiteHoras = 8 * 60 * 60 * 1000;
   const maisAntigaConferencia = pendenciasConferencia
-    .map((p) => ({ pedido: p, desde: p.created_at, aba: "conferencia" as const }))
+    .map((p) => ({ pedido: p, desde: p.updated_at ?? p.created_at, aba: "conferencia" as const }))
     .sort((a, b) => new Date(a.desde).getTime() - new Date(b.desde).getTime())[0];
   const maisAntigaDevolvido = pendenciasDevolvidos
     .map((p) => ({ pedido: p, desde: p.resolvido_em ?? p.updated_at ?? p.created_at, aba: "devolvidos" as const }))
