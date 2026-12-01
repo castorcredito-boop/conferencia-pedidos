@@ -1,84 +1,135 @@
-/**
- * Envia para o Dashboard da Análise de Crédito a contagem diária de
- * Entradas (recebidas pelo Financeiro) e Liberados (enviadas pelo Financeiro).
- *
- * Os dois sistemas têm bancos Supabase separados. Esta função lê o resumo no
- * banco da conferência (RPC resumo_movimentos_dashboard) e substitui o período
- * no banco da análise (RPC substituir_movimentos_conferencia), em uma única
- * transação. Por isso pode rodar várias vezes sem duplicar nada.
- */
+import { loginParaEmail, SENHA_INICIAL } from "../src/lib/login";
+import { sincronizarDashboard } from "./dashboard";
 
-/**
- * Primeiro dia que o sincronismo automático grava no Dashboard: a partir de hoje.
- * Dias anteriores não são importados; a planilha histórica (migração 0003) e os lançamentos
- * manuais anteriores permanecem como estão. O período a partir desta data é substituído a
- * cada sincronismo, então não há duplicidade.
- */
-export const DESDE_DASHBOARD = "2026-12-01";
-
-/** Código da empresa na conferência ("09") → código da unidade no Dashboard (9). */
-const UNIDADES_VALIDAS = new Set([9, 10, 20, 30]);
-
-export interface EnvDashboard {
+export interface Env {
   SUPABASE_URL: string;
+  SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
+  /** Dashboard da Análise de Crédito (outro projeto Supabase). Opcionais: sem eles só o monitoramento roda. */
   ANALISE_SUPABASE_URL?: string;
   ANALISE_SERVICE_ROLE_KEY?: string;
+  ASSETS: { fetch(r: Request): Promise<Response> };
 }
+const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
-export interface LinhaResumo {
-  dia: string;
-  empresa_codigo: string;
-  tipo: string;
-  quantidade: number | string;
-}
-
-export interface LinhaMovimento {
-  data: string;
-  unidade: number;
-  tipo: "Entradas" | "Liberados";
-  quantidade: number;
-}
-
-/** Converte o resumo da conferência no formato gravado pela análise. Descarta o que não se encaixa. */
-export function montarLinhas(resumo: LinhaResumo[]): LinhaMovimento[] {
-  return resumo.flatMap((r) => {
-    const unidade = Number(r.empresa_codigo);
-    const quantidade = Number(r.quantidade);
-    if (!UNIDADES_VALIDAS.has(unidade)) return [];
-    if (r.tipo !== "Entradas" && r.tipo !== "Liberados") return [];
-    if (!Number.isInteger(quantidade) || quantidade <= 0) return [];
-    return [{ data: r.dia, unidade, tipo: r.tipo, quantidade }];
-  });
-}
-
-function cabecalhos(chave: string): Record<string, string> {
-  const h: Record<string, string> = { apikey: chave, "Content-Type": "application/json" };
-  if (!chave.startsWith("sb_secret_")) h.Authorization = `Bearer ${chave}`;
+function serviceHeaders(env: Env): Record<string, string> {
+  const h: Record<string, string> = { apikey: env.SUPABASE_SERVICE_ROLE_KEY };
+  if (!env.SUPABASE_SERVICE_ROLE_KEY.startsWith("sb_secret_")) h.Authorization = `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`;
   return h;
 }
-
-export async function sincronizarDashboard(env: EnvDashboard): Promise<{ linhas: number }> {
-  if (!env.ANALISE_SUPABASE_URL || !env.ANALISE_SERVICE_ROLE_KEY) {
-    throw new Error("Configure ANALISE_SUPABASE_URL e ANALISE_SERVICE_ROLE_KEY no Cloudflare.");
-  }
-
-  const origem = env.SUPABASE_URL.replace(/\/$/, "");
-  const leitura = await fetch(`${origem}/rest/v1/rpc/resumo_movimentos_dashboard`, {
-    method: "POST",
-    headers: cabecalhos(env.SUPABASE_SERVICE_ROLE_KEY),
-    body: JSON.stringify({ p_desde: DESDE_DASHBOARD }),
+async function captureSnapshot(env: Env): Promise<void> {
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = serviceHeaders(env);
+  const metricResponse = await fetch(`${url}/rest/v1/rpc/admin_monitoramento`, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}",
   });
-  if (!leitura.ok) throw new Error("Não foi possível ler o resumo de pedidos da conferência.");
-  const linhas = montarLinhas((await leitura.json()) as LinhaResumo[]);
-
-  const destino = env.ANALISE_SUPABASE_URL.replace(/\/$/, "");
-  const gravacao = await fetch(`${destino}/rest/v1/rpc/substituir_movimentos_conferencia`, {
+  if (!metricResponse.ok) throw new Error("Não foi possível capturar as métricas do banco.");
+  const metric = await metricResponse.json() as {
+    capturado_em: string; banco_bytes: number; pedidos: number; eventos: number; retiradas: number; acessos: number;
+  };
+  const saved = await fetch(`${url}/rest/v1/monitoramento_banco`, {
     method: "POST",
-    headers: cabecalhos(env.ANALISE_SERVICE_ROLE_KEY),
-    body: JSON.stringify({ p_desde: DESDE_DASHBOARD, p_linhas: linhas }),
+    headers: { ...headers, "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({
+      capturado_em: metric.capturado_em,
+      banco_bytes: metric.banco_bytes,
+      pedidos: metric.pedidos,
+      eventos: metric.eventos,
+      retiradas: metric.retiradas,
+      acessos: metric.acessos,
+    }),
   });
-  if (!gravacao.ok) throw new Error("Não foi possível gravar os movimentos no Dashboard da análise.");
-
-  return { linhas: linhas.length };
+  if (!saved.ok) throw new Error("Não foi possível guardar o histórico de crescimento do banco.");
 }
+async function isAdmin(request: Request, env: Env): Promise<boolean> {
+  const token = request.headers.get("Authorization");
+  if (!token?.startsWith("Bearer ")) return false;
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = { apikey: env.SUPABASE_ANON_KEY, Authorization: token };
+  const user = await fetch(`${url}/auth/v1/user`, { headers });
+  if (!user.ok) return false;
+  const role = await fetch(`${url}/rest/v1/rpc/sou_admin`, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}",
+  });
+  return role.ok && await role.json() === true;
+}
+async function adminMonitor(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return json({ error: "Origem não permitida." }, 403);
+  if (!await isAdmin(request, env)) return json({ error: "Apenas o administrador pode acessar este recurso." }, 403);
+  if (request.method !== "GET") return json({ error: "Método não permitido." }, 405);
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = serviceHeaders(env);
+  const response = await fetch(`${url}/rest/v1/rpc/admin_monitoramento`, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}",
+  });
+  if (!response.ok) return json({ error: "Execute a migração de monitoramento no Supabase." }, 503);
+  const database = await response.json();
+  const historyResponse = await fetch(`${url}/rest/v1/monitoramento_banco?select=capturado_em,banco_bytes,pedidos,eventos,retiradas,acessos&order=capturado_em.desc&limit=30`, { headers });
+  if (!historyResponse.ok) return json({ error: "Não foi possível consultar o histórico de crescimento." }, 503);
+  const history = await historyResponse.json();
+  return json({ database, history });
+}
+
+export async function salvar(r: Request, env: Env): Promise<Response> {
+ if (r.method !== "POST") return json({ error: "Método não permitido." },405);
+ const origin=r.headers.get("Origin");
+ if (origin && origin !== new URL(r.url).origin) return json({ error: "Origem não permitida." },403);
+ if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: "Configure as três variáveis de execução no Cloudflare." },503);
+ const token=r.headers.get("Authorization");
+ if (!token?.startsWith("Bearer ")) return json({ error: "Entre novamente." },401);
+ const url=env.SUPABASE_URL.replace(/\/$/,"");
+ const userHeaders={apikey:env.SUPABASE_ANON_KEY, Authorization:token};
+ if (!(await fetch(`${url}/auth/v1/user`,{headers:userHeaders})).ok) return json({error:"Sua sessão expirou."},401);
+ const role=await fetch(`${url}/rest/v1/rpc/sou_admin`,{method:"POST",headers:{...userHeaders,"Content-Type":"application/json"},body:"{}"});
+ if (!role.ok || await role.json() !== true) return json({error:"Apenas o administrador pode fazer isso."},403);
+ let input:unknown;try {input=await r.json();} catch {return json({error:"Dados inválidos."},400);}
+ if (!input || typeof input !== 'object' || !('login' in input) || !('setor' in input)) return json({error:"Dados inválidos."},400);
+ const d=input as {login:unknown;setor:unknown};
+ const email=typeof d.login==='string' && d.login.length<=254 ? loginParaEmail(d.login):null;
+ if (!email || (d.setor!==null && !['FINANCEIRO','COMERCIAL','LOGISTICA','ESTOFADOS'].includes(String(d.setor)))) return json({error:"Login ou setor inválido."},400);
+ const headers:Record<string,string>={apikey:env.SUPABASE_SERVICE_ROLE_KEY,"Content-Type":"application/json"};
+ if (!env.SUPABASE_SERVICE_ROLE_KEY.startsWith('sb_secret_')) headers.Authorization=`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`;
+ let id:string|null=null;
+ for(let page=1;;page++) {
+  const list=await fetch(`${url}/auth/v1/admin/users?page=${page}&per_page=200`,{headers});
+  if(!list.ok)return json({error:"Confira a chave privada no Cloudflare."},502);
+  const result=await list.json() as {users:{id:string;email?:string}[]};
+  id=result.users.find(u=>u.email?.toLowerCase()===email)?.id??null;
+  if(id || result.users.length<200)break;
+  if(page>=500)return json({error:"Não foi possível localizar o usuário."},503);
+ }
+ if(d.setor===null) {
+  const access=await fetch(`${url}/rest/v1/acessos?email=eq.${encodeURIComponent(email)}&select=email`,{headers});
+  if(!id || !access.ok || (await access.json() as unknown[]).length===0)return json({error:"Crie o usuário com setor primeiro."},400);
+ }
+ const criado=!id;
+ const save=await fetch(id?`${url}/auth/v1/admin/users/${id}`:`${url}/auth/v1/admin/users`,{method:id?'PUT':'POST',headers,body:JSON.stringify(id?{password:SENHA_INICIAL}:{email,password:SENHA_INICIAL,email_confirm:true})});
+ if(!save.ok)return json({error:"Não foi possível criar/resetar a senha. Confira a política de senha configurada no Supabase."},502);
+ const access=await fetch(d.setor===null?`${url}/rest/v1/acessos?email=eq.${encodeURIComponent(email)}`:`${url}/rest/v1/acessos?on_conflict=email`,{method:d.setor===null?'PATCH':'POST',headers:{...headers,Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(d.setor===null?{trocar_senha:true}:{email,setor:d.setor,trocar_senha:true})});
+ if(!access.ok)return json({error:"Senha criada/resetada, mas faltou salvar o setor. Execute a atualização SQL e repita."},502);
+ return json({ok:true,criado});
+}
+async function adminSincronizarDashboard(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return json({ error: "Origem não permitida." }, 403);
+  if (!await isAdmin(request, env)) return json({ error: "Apenas o administrador pode acessar este recurso." }, 403);
+  if (request.method !== "POST") return json({ error: "Método não permitido." }, 405);
+  return json({ ok: true, ...await sincronizarDashboard(env) });
+}
+export default {
+ async fetch(r:Request,env:Env):Promise<Response> {
+  const path=new URL(r.url).pathname;
+  if(path==="/api/usuarios") { try{return await salvar(r,env);}catch{return json({error:"Não foi possível concluir agora. Tente novamente."},502);} }
+  if(path==="/api/admin/monitor") { try{return await adminMonitor(r,env);}catch{return json({error:"Falha ao consultar recurso administrativo."},502);} }
+  if(path==="/api/admin/sincronizar-dashboard") { try{return await adminSincronizarDashboard(r,env);}catch(e){console.error(e);return json({error:e instanceof Error ? e.message : "Falha ao sincronizar o Dashboard."},502);} }
+  return env.ASSETS.fetch(r);
+ },
+ async scheduled(event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+  if (event.cron === "*/15 * * * *") {
+    ctx.waitUntil(sincronizarDashboard(env).catch((e) => { console.error("Sincronização do Dashboard falhou:", e); }));
+    return;
+  }
+  ctx.waitUntil(captureSnapshot(env).catch((e) => { console.error("Monitoramento diário falhou:", e); }));
+ }
+};
