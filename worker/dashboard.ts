@@ -58,6 +58,12 @@ function cabecalhos(chave: string): Record<string, string> {
   return h;
 }
 
+/** Aceita a URL completa ou só o ID do projeto (ex.: "kboswttggazzynonoubo"). */
+function urlAnalise(valor: string): string {
+  const v = valor.trim().replace(/\/$/, "");
+  return v.startsWith("http") ? v : `https://${v}.supabase.co`;
+}
+
 export async function sincronizarDashboard(env: EnvDashboard): Promise<{ linhas: number }> {
   if (!env.ANALISE_SUPABASE_URL || !env.ANALISE_SERVICE_ROLE_KEY) {
     throw new Error("Configure ANALISE_SUPABASE_URL e ANALISE_SERVICE_ROLE_KEY no Cloudflare.");
@@ -72,7 +78,7 @@ export async function sincronizarDashboard(env: EnvDashboard): Promise<{ linhas:
   if (!leitura.ok) throw new Error("Não foi possível ler o resumo de pedidos da conferência.");
   const linhas = montarLinhas((await leitura.json()) as LinhaResumo[]);
 
-  const destino = env.ANALISE_SUPABASE_URL.replace(/\/$/, "");
+  const destino = urlAnalise(env.ANALISE_SUPABASE_URL);
   const gravacao = await fetch(`${destino}/rest/v1/rpc/substituir_movimentos_conferencia`, {
     method: "POST",
     headers: cabecalhos(env.ANALISE_SERVICE_ROLE_KEY),
