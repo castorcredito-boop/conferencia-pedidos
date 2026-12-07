@@ -155,6 +155,15 @@ export function TourSistema({ abaAtual, setor, admin = false }: { abaAtual: stri
 
   useEffect(() => { setEtapa(0); }, [tourKey]);
 
+  useEffect(() => {
+    if (!aberto || modo !== "tour") return;
+    const alvo = document.querySelector(`[data-tour-area="${tourKey}"]`);
+    if (!alvo) return;
+    const classes = ["relative", "z-[60]", "rounded-lg", "ring-4", "ring-primary", "bg-card"];
+    alvo.classList.add(...classes);
+    return () => alvo.classList.remove(...classes);
+  }, [aberto, modo, etapa, tourKey]);
+
   const abrirTour = () => { setModo("tour"); setEtapa(0); setAberto(true); };
   const abrirManual = () => { setModo("manual"); setAberto(true); };
 
