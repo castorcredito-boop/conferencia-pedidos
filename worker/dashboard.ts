@@ -36,7 +36,7 @@ export interface LinhaResumo {
 export interface LinhaMovimento {
   data: string;
   unidade: number;
-  tipo: "Entradas" | "Liberados";
+  tipo: "Entradas" | "Liberados" | "Cancelados";
   quantidade: number;
 }
 
@@ -46,7 +46,7 @@ export function montarLinhas(resumo: LinhaResumo[]): LinhaMovimento[] {
     const unidade = Number(r.empresa_codigo);
     const quantidade = Number(r.quantidade);
     if (!UNIDADES_VALIDAS.has(unidade)) return [];
-    if (r.tipo !== "Entradas" && r.tipo !== "Liberados") return [];
+    if (r.tipo !== "Entradas" && r.tipo !== "Liberados" && r.tipo !== "Cancelados") return [];
     if (!Number.isInteger(quantidade) || quantidade <= 0) return [];
     return [{ data: r.dia, unidade, tipo: r.tipo, quantidade }];
   });
