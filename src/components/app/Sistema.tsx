@@ -10,9 +10,11 @@ import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaConsultaDiaria, 
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
 import { emailParaLogin } from "@/lib/login";
+import { TourSistema } from "./TourSistema";
 
 export function Sistema({ session }: { session: Session }) {
   const qc = useQueryClient();
+  const [abaAtiva, setAbaAtiva] = useState("conferencia");
   const perfil = useQuery({
     queryKey: ["perfil", session.user.id],
     queryFn: async () => {
@@ -185,7 +187,7 @@ export function Sistema({ session }: { session: Session }) {
         <header className="border-b bg-card">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
             <p className="text-sm font-semibold">Administração de acessos · {emailParaLogin(session.user.email ?? "")}</p>
-            <Button variant="ghost" size="sm" onClick={sair}><LogOut className="size-4" /> Sair</Button>
+            <div className="flex items-center gap-2"><TourSistema abaAtual="admin" setor={null} admin /><Button variant="ghost" size="sm" onClick={sair}><LogOut className="size-4" /> Sair</Button></div>
           </div>
         </header>
         <main className="mx-auto max-w-4xl grid gap-4 px-4 py-6">
@@ -230,9 +232,12 @@ export function Sistema({ session }: { session: Session }) {
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="sm" onClick={sair}>
-            <LogOut className="size-4" /> Sair
-          </Button>
+          <div className="flex items-center gap-2">
+            <TourSistema abaAtual={abaAtiva} setor={setor} admin={admin} />
+            <Button variant="ghost" size="sm" onClick={sair}>
+              <LogOut className="size-4" /> Sair
+            </Button>
+          </div>
         </div>
       </header>
 
