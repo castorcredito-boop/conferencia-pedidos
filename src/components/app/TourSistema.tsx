@@ -54,18 +54,17 @@ export function TourSistema({ setor, admin = false }: { abaAtual: string; setor:
 
   useEffect(() => {
     if (!modoAjuda) return;
-    function capturarClique(evento: MouseEvent) {
+    function capturarClique(evento: PointerEvent) {
       const alvoOriginal = evento.target;
-      if (!(alvoOriginal instanceof HTMLElement)) return;
-      const alvo = alvoOriginal.closest<HTMLElement>('main input, main textarea, main [role="combobox"], main [role="checkbox"], main [role="radio"]');
-      if (!alvo || (alvo instanceof HTMLInputElement && alvo.type === "hidden")) return;
+      if (!(alvoOriginal instanceof Element)) return;
+      const alvo = alvoOriginal.closest<HTMLElement>('input:not([type="hidden"]), textarea, select, [role="combobox"], [role="checkbox"], [role="radio"], [contenteditable="true"]');
+      if (!alvo || alvo.closest('[data-ajuda-painel="true"]')) return;
       evento.preventDefault();
       evento.stopPropagation();
-      evento.stopImmediatePropagation();
       setSelecionada(obterAjuda(alvo));
     }
-    document.addEventListener("click", capturarClique, true);
-    return () => document.removeEventListener("click", capturarClique, true);
+    document.addEventListener("pointerdown", capturarClique, true);
+    return () => document.removeEventListener("pointerdown", capturarClique, true);
   }, [modoAjuda]);
 
   function alternarAjuda() {
@@ -81,7 +80,7 @@ export function TourSistema({ setor, admin = false }: { abaAtual: string; setor:
         <HelpCircle className="size-4" /> Ajuda
       </Button>
       {modoAjuda && (
-        <div className="fixed bottom-4 right-4 z-[100] w-[min(24rem,calc(100vw-2rem))] rounded-lg border bg-card p-4 shadow-xl" role="status" aria-live="polite">
+        <div data-ajuda-painel="true" className="fixed bottom-4 right-4 z-[100] w-[min(24rem,calc(100vw-2rem))] rounded-lg border bg-card p-4 shadow-xl" role="status" aria-live="polite">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2 font-semibold">
               <HelpCircle className="size-4 text-primary" /> Ajuda contextual
