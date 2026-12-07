@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
-import { LogOut, FileText } from "lucide-react";
+import { LogOut, FileText, AlertTriangle, Clock, ArrowRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -35,6 +35,39 @@ export function Sistema({ session }: { session: Session }) {
       if (error) throw error; return (data as Pedido[]) ?? [];
     },
   });
+
+  const setorAtual = perfil.data?.setor ?? null;
+  const listaAtual = pedidos.data ?? [];
+  const pendenciasConferencia = setorAtual
+    ? listaAtual.filter((p) => p.setor_destino === setorAtual && p.status === "aguardando")
+    : [];
+  const pendenciasDevolvidos = setorAtual
+    ? listaAtual.filter((p) => p.setor_origem === setorAtual && p.status === "devolvido")
+    : [];
+  const agora = Date.now();
+  const limiteHoras = 8 * 60 * 60 * 1000;
+  const maisAntigaConferencia = pendenciasConferencia
+    .map((p) => ({ pedido: p, desde: p.updated_at ?? p.created_at, aba: "conferencia" as const }))
+    .sort((a, b) => new Date(a.desde).getTime() - new Date(b.desde).getTime())[0];
+  const maisAntigaDevolvido = pendenciasDevolvidos
+    .map((p) => ({ pedido: p, desde: p.resolvido_em ?? p.updated_at ?? p.created_at, aba: "devolvidos" as const }))
+    .sort((a, b) => new Date(a.desde).getTime() - new Date(b.desde).getTime())[0];
+  const vencidas = [
+    ...(maisAntigaConferencia && agora - new Date(maisAntigaConferencia.desde).getTime() > limiteHoras ? [maisAntigaConferencia] : []),
+    ...(maisAntigaDevolvido && agora - new Date(maisAntigaDevolvido.desde).getTime() > limiteHoras ? [maisAntigaDevolvido] : []),
+  ].sort((a, b) => new Date(a.desde).getTime() - new Date(b.desde).getTime());
+  const abaBloqueada = pedidos.isLoading ? null : (vencidas[0]?.aba ?? null);
+
+  useEffect(() => {
+    if (abaBloqueada) setAbaAtiva(abaBloqueada);
+  }, [abaBloqueada]);
+
+  function tempoPendente(desde: string) {
+    const minutos = Math.max(0, Math.floor((agora - new Date(desde).getTime()) / 60000));
+    const horas = Math.floor(minutos / 60);
+    const resto = minutos % 60;
+    return horas > 0 ? `${horas}h ${resto}min` : `${resto}min`;
+  }
 
   const controleFinanceiro = useQuery({
     queryKey: ["controle-financeiro"],
@@ -166,7 +199,7 @@ export function Sistema({ session }: { session: Session }) {
   const lista = pedidos.data ?? [];
   const minhaFila = lista.filter((p) => p.setor_destino === setor && p.status === "aguardando");
   const meusPendentes = lista.filter((p) => p.setor_origem === setor && p.status === "aguardando");
-  const devolvidos = lista.filter((p) => p.setor_origem === setor && p.status === "devolvido");
+  const devolvidos = pendenciasDevolvidos;
   const hoje = new Date().toDateString();
   const confirmadosHoje = lista.filter(
     (p) => p.status === "confirmado" && p.resolvido_em && new Date(p.resolvido_em).toDateString() === hoje && (p.setor_destino === setor || p.setor_origem === setor),
@@ -213,16 +246,59 @@ export function Sistema({ session }: { session: Session }) {
           ))}
         </section>
 
-        <Tabs defaultValue="conferencia" className="mt-6">
+        {(minhaFila.length > 0 || devolvidos.length > 0) && (
+          <section className="mt-5 grid gap-2" aria-label="Avisos de pendências">
+            {minhaFila.length > 0 && (
+              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${vencidas.some((p) => p.aba === "conferencia") ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10"}`}>
+                <div className="flex min-w-0 items-start gap-2">
+                  {vencidas.some((p) => p.aba === "conferencia") ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : <Clock className="mt-0.5 size-5 text-warning" />}
+                  <div>
+                    <p className="text-sm font-semibold">{minhaFila.length} pedido(s) aguardando conferência</p>
+                    <p className="text-xs text-muted-foreground">A fila precisa ser conferida: confirme o recebimento físico ou registre a devolução.</p>
+                    {maisAntigaConferencia && <p className="mt-1 text-xs font-medium">Pendência mais antiga: há {tempoPendente(maisAntigaConferencia.desde)}.</p>}
+                  </div>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setAbaAtiva("conferencia")} disabled={!!abaBloqueada && abaBloqueada !== "conferencia"}>
+                  Ir para Conferência <ArrowRight className="size-4" />
+                </Button>
+              </div>
+            )}
+            {devolvidos.length > 0 && (
+              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${vencidas.some((p) => p.aba === "devolvidos") ? "border-destructive bg-destructive/10" : "border-warning bg-warning/10"}`}>
+                <div className="flex min-w-0 items-start gap-2">
+                  {vencidas.some((p) => p.aba === "devolvidos") ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : <Clock className="mt-0.5 size-5 text-warning" />}
+                  <div>
+                    <p className="text-sm font-semibold">{devolvidos.length} pedido(s) devolvido(s) aguardando providência</p>
+                    <p className="text-xs text-muted-foreground">Verifique o motivo e corrija/reenvie o pedido ou exclua o registro, se necessário.</p>
+                    {maisAntigaDevolvido && <p className="mt-1 text-xs font-medium">Devolução mais antiga: há {tempoPendente(maisAntigaDevolvido.desde)}.</p>}
+                  </div>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setAbaAtiva("devolvidos")} disabled={!!abaBloqueada && abaBloqueada !== "devolvidos"}>
+                  Ir para Devolvidos <ArrowRight className="size-4" />
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+        {abaBloqueada && (
+          <div role="alert" className="mt-3 rounded-lg border-2 border-destructive bg-destructive/10 p-4">
+            <p className="flex items-center gap-2 font-semibold text-destructive"><AlertTriangle className="size-5" /> Setor temporariamente bloqueado</p>
+            <p className="mt-1 text-sm">Há uma pendência há mais de 8 horas sem devolutiva. Para continuar usando o sistema, regularize primeiro a fila de {abaBloqueada === "conferencia" ? "Conferência" : "Devolvidos"}. As demais telas ficam bloqueadas até a atualização da pendência.</p>
+          </div>
+        )}
+
+        <Tabs value={abaAtiva} onValueChange={(value) => {
+          if (!abaBloqueada || value === abaBloqueada) setAbaAtiva(value);
+        }} className="mt-6">
           <TabsList className="flex h-auto flex-wrap justify-start">
-            <TabsTrigger value="conferencia">Conferência ({minhaFila.length})</TabsTrigger>
-            <TabsTrigger value="enviar">Enviar pedidos</TabsTrigger>
-            <TabsTrigger value="devolvidos">Devolvidos ({devolvidos.length})</TabsTrigger>
-            <TabsTrigger value="busca">Buscar pedido</TabsTrigger>
-            <TabsTrigger value="consulta-diaria">Consulta diária</TabsTrigger>
-            {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro">Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
-            {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsTrigger value="empresas-antigas">Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
-            {admin && <TabsTrigger value="acessos">Acessos</TabsTrigger>}
+            <TabsTrigger value="conferencia" disabled={!!abaBloqueada && abaBloqueada !== "conferencia"}>Conferência ({minhaFila.length})</TabsTrigger>
+            <TabsTrigger value="enviar" disabled={!!abaBloqueada}>Enviar pedidos</TabsTrigger>
+            <TabsTrigger value="devolvidos" disabled={!!abaBloqueada && abaBloqueada !== "devolvidos"}>Devolvidos ({devolvidos.length})</TabsTrigger>
+            <TabsTrigger value="busca" disabled={!!abaBloqueada}>Buscar pedido</TabsTrigger>
+            <TabsTrigger value="consulta-diaria" disabled={!!abaBloqueada}>Consulta diária</TabsTrigger>
+            {setor === "FINANCEIRO" && <TabsTrigger value="controle-financeiro" disabled={!!abaBloqueada}>Pedidos parados ({(controleFinanceiro.data ?? []).length})</TabsTrigger>}
+            {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsTrigger value="empresas-antigas" disabled={!!abaBloqueada}>Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
+            {admin && <TabsTrigger value="acessos" disabled={!!abaBloqueada}>Acessos</TabsTrigger>}
           </TabsList>
           <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
           <TabsContent value="enviar"><AbaEnviar setor={setor} email={session.user.email ?? ""} pendentes={meusPendentes} /></TabsContent>
