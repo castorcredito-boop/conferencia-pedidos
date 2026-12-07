@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, RotateCcw, Search, Send, Undo2, CheckCheck, Trash2, PackagePlus, PackageX } from "lucide-react";
+import { Download, RotateCcw, Search, Send, Undo2, CheckCheck, Trash2, PackagePlus, PackageX, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +45,16 @@ const Num = ({ v }: { v: string }) => <span className="font-mono font-semibold">
 
 /* ---------------- Enviar ---------------- */
 export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: string; pendentes: Pedido[] }) {
+  async function excluirEnvio(p: Pedido) {
+    if (!confirm(`Excluir o envio do pedido ${p.numero} para ${SETOR_LABEL[p.setor_destino]}?`)) return;
+    const { error } = await supabase.rpc("cancelar_envio_pedido", { p_id: p.id });
+    if (error) {
+      toast.error(error.message || "Não foi possível excluir este envio.", { duration: 12000 });
+      return;
+    }
+    toast.success(`Envio do pedido ${p.numero} excluído.`);
+    qc.invalidateQueries({ queryKey: ["pedidos"] });
+  }
   const qc = useQueryClient();
   const destinos = SETORES.filter((s) => s !== setor);
   const [destino, setDestino] = useState<Setor>(destinos[0] ?? "COMERCIAL");
@@ -155,7 +165,18 @@ export function AbaEnviar({ setor, email, pendentes }: { setor: Setor; email: st
             {pendentes.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                 <div><span className="mr-2 text-xs font-semibold text-primary">{empresaLabel(p.empresa_codigo)}</span><Num v={p.numero} /> <span className="text-muted-foreground">→ {SETOR_LABEL[p.setor_destino]}</span></div>
-                <span className="text-xs text-muted-foreground">{formatarData(p.updated_at)}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">{formatarData(p.updated_at)}</span>
+                  <button
+                    type="button"
+                    onClick={() => excluirEnvio(p)}
+                    aria-label={`Excluir envio do pedido ${p.numero}`}
+                    title="Excluir este envio (só enquanto o destino não confirmou)"
+                    className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-destructive"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
