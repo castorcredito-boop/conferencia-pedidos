@@ -10,9 +10,11 @@ import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaConsultaDiaria, 
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
 import { emailParaLogin } from "@/lib/login";
+import { TourSistema } from "./TourSistema";
 
 export function Sistema({ session }: { session: Session }) {
   const qc = useQueryClient();
+  const [abaAtiva, setAbaAtiva] = useState("conferencia");
   const perfil = useQuery({
     queryKey: ["perfil", session.user.id],
     queryFn: async () => {
@@ -185,10 +187,10 @@ export function Sistema({ session }: { session: Session }) {
         <header className="border-b bg-card">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
             <p className="text-sm font-semibold">Administração de acessos · {emailParaLogin(session.user.email ?? "")}</p>
-            <Button variant="ghost" size="sm" onClick={sair}><LogOut className="size-4" /> Sair</Button>
+            <div className="flex items-center gap-2"><TourSistema abaAtual="admin" setor={null} admin /><Button variant="ghost" size="sm" onClick={sair}><LogOut className="size-4" /> Sair</Button></div>
           </div>
         </header>
-        <main className="mx-auto max-w-4xl grid gap-4 px-4 py-6">
+        <main className="mx-auto max-w-4xl grid gap-4 px-4 py-6" data-tour-area="admin">
           <AbaAcessos />
           {(pedidosAntigosSemEmpresa.data ?? []).length > 0 && <AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} />}
         </main>
@@ -230,9 +232,12 @@ export function Sistema({ session }: { session: Session }) {
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="sm" onClick={sair}>
-            <LogOut className="size-4" /> Sair
-          </Button>
+          <div className="flex items-center gap-2">
+            <TourSistema abaAtual={abaAtiva} setor={setor} admin={admin} />
+            <Button variant="ghost" size="sm" onClick={sair}>
+              <LogOut className="size-4" /> Sair
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -300,14 +305,14 @@ export function Sistema({ session }: { session: Session }) {
             {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsTrigger value="empresas-antigas" disabled={!!abaBloqueada}>Empresas antigas ({(pedidosAntigosSemEmpresa.data ?? []).length})</TabsTrigger>}
             {admin && <TabsTrigger value="acessos" disabled={!!abaBloqueada}>Acessos</TabsTrigger>}
           </TabsList>
-          <TabsContent value="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
-          <TabsContent value="enviar"><AbaEnviar setor={setor} email={session.user.email ?? ""} pendentes={meusPendentes} /></TabsContent>
-          <TabsContent value="devolvidos"><AbaDevolvidos pedidos={devolvidos} /></TabsContent>
-          <TabsContent value="busca"><AbaBusca setor={setor} /></TabsContent>
-          <TabsContent value="consulta-diaria"><AbaConsultaDiaria setor={setor} /></TabsContent>
-          {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} email={session.user.email ?? ""} /></TabsContent>}
-          {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsContent value="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
-          {admin && <TabsContent value="acessos"><AbaAcessos /></TabsContent>}
+          <TabsContent value="conferencia" data-tour-area="conferencia"><AbaConferencia pedidos={minhaFila} email={session.user.email ?? ""} setor={setor} /></TabsContent>
+          <TabsContent value="enviar" data-tour-area="enviar"><AbaEnviar setor={setor} email={session.user.email ?? ""} pendentes={meusPendentes} /></TabsContent>
+          <TabsContent value="devolvidos" data-tour-area="devolvidos"><AbaDevolvidos pedidos={devolvidos} /></TabsContent>
+          <TabsContent value="busca" data-tour-area="busca"><AbaBusca setor={setor} /></TabsContent>
+          <TabsContent value="consulta-diaria" data-tour-area="consulta-diaria"><AbaConsultaDiaria setor={setor} /></TabsContent>
+          {setor === "FINANCEIRO" && <TabsContent value="controle-financeiro" data-tour-area="controle-financeiro"><AbaPendentesFinanceiro pedidos={controleFinanceiro.data ?? []} email={session.user.email ?? ""} /></TabsContent>}
+          {admin && (pedidosAntigosSemEmpresa.data ?? []).length > 0 && <TabsContent value="empresas-antigas" data-tour-area="empresas-antigas"><AbaClassificarEmpresas pedidos={pedidosAntigosSemEmpresa.data ?? []} /></TabsContent>}
+          {admin && <TabsContent value="acessos" data-tour-area="acessos"><AbaAcessos /></TabsContent>}
         </Tabs>
       </main>
     </div>
