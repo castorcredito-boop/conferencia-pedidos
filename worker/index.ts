@@ -1,16 +1,15 @@
 import { loginParaEmail, SENHA_INICIAL } from "../src/lib/login";
-import { sincronizarDashboard } from "./dashboard";
 
 export interface Env {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
-  /** Dashboard da Análise de Crédito (outro projeto Supabase). Opcionais: sem eles só o monitoramento roda. */
-  ANALISE_SUPABASE_URL?: string;
-  ANALISE_SERVICE_ROLE_KEY?: string;
   ASSETS: { fetch(r: Request): Promise<Response> };
 }
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const DAY = 86400000;
+const MAX_DIAS_EXPORTACAO = 366;
+const MAX_LINHAS_EXPORTACAO = 50000;
 
 function serviceHeaders(env: Env): Record<string, string> {
   const h: Record<string, string> = { apikey: env.SUPABASE_SERVICE_ROLE_KEY };
@@ -71,6 +70,88 @@ async function adminMonitor(request: Request, env: Env): Promise<Response> {
   return json({ database, history });
 }
 
+async function exportarCsv(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET") return json({ error: "Método não permitido." }, 405);
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return json({ error: "Origem não permitida." }, 403);
+  const token = request.headers.get("Authorization");
+  if (!token?.startsWith("Bearer ")) return json({ error: "Entre novamente." }, 401);
+  const url = env.SUPABASE_URL.replace(/\/$/, "");
+  const userHeaders = { apikey: env.SUPABASE_ANON_KEY, Authorization: token };
+  const userRes = await fetch(`${url}/auth/v1/user`, { headers: userHeaders });
+  if (!userRes.ok) return json({ error: "Sua sessão expirou." }, 401);
+  const user = await userRes.json() as { email?: string };
+  if (!user.email) return json({ error: "Sua sessão expirou." }, 401);
+
+  const headers = serviceHeaders(env);
+  const acessoRes = await fetch(`${url}/rest/v1/acessos?email=eq.${encodeURIComponent(user.email)}&select=setor`, { headers });
+  if (!acessoRes.ok) return json({ error: "Não foi possível verificar seu setor." }, 502);
+  const acesso = await acessoRes.json() as { setor: string | null }[];
+  const setor = acesso[0]?.setor;
+  if (!setor) return json({ error: "Seu usuário não tem setor definido." }, 403);
+
+  const params = new URL(request.url).searchParams;
+  const inicio = params.get("inicio") ?? "";
+  const fim = params.get("fim") ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(fim)) {
+    return json({ error: "Informe as datas no formato AAAA-MM-DD." }, 400);
+  }
+  const dataInicial = new Date(`${inicio}T00:00:00Z`);
+  const dataFinal = new Date(`${fim}T00:00:00Z`);
+  if (isNaN(dataInicial.getTime()) || isNaN(dataFinal.getTime()) || dataInicial > dataFinal) {
+    return json({ error: "Período inválido." }, 400);
+  }
+  const dias = (dataFinal.getTime() - dataInicial.getTime()) / DAY + 1;
+  if (dias > MAX_DIAS_EXPORTACAO) return json({ error: `Selecione no máximo ${MAX_DIAS_EXPORTACAO} dias por exportação.` }, 400);
+
+  // Dia final inclusive: busca até o início do dia seguinte, no horário de Brasília.
+  const diaSeguinte = new Date(dataFinal.getTime() + DAY).toISOString().slice(0, 10);
+  const setorCodificado = encodeURIComponent(setor);
+  const filtro = [
+    `created_at=gte.${inicio}T00:00:00-03:00`,
+    `created_at=lt.${diaSeguinte}T00:00:00-03:00`,
+    "excluido_em=is.null",
+    `or=(setor_origem.eq.${setorCodificado},setor_destino.eq.${setorCodificado})`,
+  ].join("&");
+
+  const rows: Record<string, unknown>[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const res = await fetch(`${url}/rest/v1/pedidos?${filtro}&select=*&order=created_at.asc`, {
+      headers: { ...headers, Range: `${offset}-${offset + 999}`, "Range-Unit": "items" },
+    });
+    if (!res.ok) return json({ error: "Falha ao buscar os pedidos." }, 502);
+    const page = await res.json() as Record<string, unknown>[];
+    rows.push(...page);
+    if (rows.length > MAX_LINHAS_EXPORTACAO) return json({ error: "Período muito grande. Reduza o intervalo." }, 413);
+    if (page.length < 1000) break;
+  }
+  if (rows.length === 0) return json({ error: "Nenhum pedido encontrado no período." }, 404);
+
+  const colunas: string[] = [];
+  const vistas = new Set<string>();
+  for (const row of rows) {
+    for (const k of Object.keys(row)) {
+      if (!vistas.has(k)) { vistas.add(k); colunas.push(k); }
+    }
+  }
+  const escapar = (valor: unknown): string => {
+    if (valor === null || valor === undefined) return "";
+    let texto = typeof valor === "object" ? JSON.stringify(valor) : String(valor);
+    if (/^[=@+]/.test(texto)) texto = `'${texto}`;
+    return /[";\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+  };
+  const linhas = [colunas.join(";"), ...rows.map((row) => colunas.map((c) => escapar(row[c])).join(";"))];
+  // BOM no início para o Excel reconhecer acentos; ";" é o separador usado no Excel brasileiro.
+  const csv = "\uFEFF" + linhas.join("\r\n");
+  return new Response(csv, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="pedidos_${setor}_${inicio}_a_${fim}.csv"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 export async function salvar(r: Request, env: Env): Promise<Response> {
  if (r.method !== "POST") return json({ error: "Método não permitido." },405);
  const origin=r.headers.get("Origin");
@@ -110,26 +191,15 @@ export async function salvar(r: Request, env: Env): Promise<Response> {
  if(!access.ok)return json({error:"Senha criada/resetada, mas faltou salvar o setor. Execute a atualização SQL e repita."},502);
  return json({ok:true,criado});
 }
-async function adminSincronizarDashboard(request: Request, env: Env): Promise<Response> {
-  const origin = request.headers.get("Origin");
-  if (origin && origin !== new URL(request.url).origin) return json({ error: "Origem não permitida." }, 403);
-  if (!await isAdmin(request, env)) return json({ error: "Apenas o administrador pode acessar este recurso." }, 403);
-  if (request.method !== "POST") return json({ error: "Método não permitido." }, 405);
-  return json({ ok: true, ...await sincronizarDashboard(env) });
-}
 export default {
  async fetch(r:Request,env:Env):Promise<Response> {
   const path=new URL(r.url).pathname;
   if(path==="/api/usuarios") { try{return await salvar(r,env);}catch{return json({error:"Não foi possível concluir agora. Tente novamente."},502);} }
   if(path==="/api/admin/monitor") { try{return await adminMonitor(r,env);}catch{return json({error:"Falha ao consultar recurso administrativo."},502);} }
-  if(path==="/api/admin/sincronizar-dashboard") { try{return await adminSincronizarDashboard(r,env);}catch(e){console.error(e);return json({error:e instanceof Error ? e.message : "Falha ao sincronizar o Dashboard."},502);} }
+  if(path==="/api/exportar") { try{return await exportarCsv(r,env);}catch{return json({error:"Não foi possível gerar o CSV agora."},502);} }
   return env.ASSETS.fetch(r);
  },
- async scheduled(event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
-  if (event.cron === "*/15 * * * *") {
-    ctx.waitUntil(sincronizarDashboard(env).catch((e) => { console.error("Sincronização do Dashboard falhou:", e); }));
-    return;
-  }
+ async scheduled(_event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
   ctx.waitUntil(captureSnapshot(env).catch((e) => { console.error("Monitoramento diário falhou:", e); }));
  }
 };
