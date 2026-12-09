@@ -843,6 +843,9 @@ export function AbaConsultaDiaria({ setor }: { setor: Setor }) {
   const [recebimentos, setRecebimentos] = useState<Evento[]>([]);
   const [buscado, setBuscado] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const [dataInicio, setDataInicio] = useState(hojeLocal);
+  const [dataFimExport, setDataFimExport] = useState(hojeLocal);
+  const [exportando, setExportando] = useState(false);
 
   async function consultarEventos(acoes: string[], inicio: string, fim: string): Promise<Evento[]> {
     const encontrados: Evento[] = [];
@@ -889,6 +892,54 @@ export function AbaConsultaDiaria({ setor }: { setor: Setor }) {
       console.error(error);
     } finally {
       setCarregando(false);
+    }
+  }
+
+  async function exportar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!dataInicio || !dataFimExport) {
+      toast.error("Informe as duas datas.");
+      return;
+    }
+    if (dataInicio > dataFimExport) {
+      toast.error("A data inicial não pode ser depois da data final.");
+      return;
+    }
+    const dias = (new Date(`${dataFimExport}T00:00:00Z`).getTime() - new Date(`${dataInicio}T00:00:00Z`).getTime()) / 86400000 + 1;
+    if (dias > 366) {
+      toast.error("Selecione no máximo 366 dias por exportação.");
+      return;
+    }
+    setExportando(true);
+    try {
+      const { data: sessao } = await supabase.auth.getSession();
+      const token = sessao.session?.access_token;
+      if (!token) {
+        toast.error("Sua sessão expirou. Entre novamente.");
+        return;
+      }
+      const res = await fetch(`/api/exportar?inicio=${dataInicio}&fim=${dataFimExport}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const corpo = await res.json().catch(() => null) as { error?: string } | null;
+        toast.error(corpo?.error ?? "Não foi possível gerar o CSV.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `pedidos_${setor}_${dataInicio}_a_${dataFimExport}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error("Não foi possível gerar o CSV agora. Tente novamente.");
+      console.error(error);
+    } finally {
+      setExportando(false);
     }
   }
 
@@ -955,6 +1006,24 @@ export function AbaConsultaDiaria({ setor }: { setor: Setor }) {
             </div>
           </>
         )}
+      </Painel>
+      <Painel titulo="Exportar período em CSV">
+        <form onSubmit={exportar} className="flex flex-wrap items-end gap-3">
+          <div className="grid gap-1">
+            <Label>De</Label>
+            <Input type="date" required value={dataInicio} onChange={(e) => setDataInicio(e.target.value)} />
+          </div>
+          <div className="grid gap-1">
+            <Label>Até</Label>
+            <Input type="date" required value={dataFimExport} onChange={(e) => setDataFimExport(e.target.value)} />
+          </div>
+          <Button type="submit" disabled={exportando}>
+            <Download className="size-4" /> {exportando ? "Gerando CSV..." : "Exportar CSV"}
+          </Button>
+        </form>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Inclui os pedidos do seu setor, como origem ou destino, sem os excluídos. O limite é de 366 dias por arquivo.
+        </p>
       </Painel>
       {buscado && (
         <>
