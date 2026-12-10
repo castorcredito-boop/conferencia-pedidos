@@ -1,4 +1,5 @@
 import { loginParaEmail, SENHA_INICIAL } from "../src/lib/login";
+import { sincronizarDashboard } from "./dashboard";
 
 export interface Env {
   SUPABASE_URL: string;
@@ -191,15 +192,27 @@ export async function salvar(r: Request, env: Env): Promise<Response> {
  if(!access.ok)return json({error:"Senha criada/resetada, mas faltou salvar o setor. Execute a atualização SQL e repita."},502);
  return json({ok:true,criado});
 }
+async function adminSincronizarDashboard(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) return json({ error: "Origem não permitida." }, 403);
+  if (!await isAdmin(request, env)) return json({ error: "Apenas o administrador pode acessar este recurso." }, 403);
+  if (request.method !== "POST") return json({ error: "Método não permitido." }, 405);
+  return json({ ok: true, ...await sincronizarDashboard(env) });
+}
 export default {
  async fetch(r:Request,env:Env):Promise<Response> {
   const path=new URL(r.url).pathname;
   if(path==="/api/usuarios") { try{return await salvar(r,env);}catch{return json({error:"Não foi possível concluir agora. Tente novamente."},502);} }
+  if(path==="/api/admin/sincronizar-dashboard") { try{return await adminSincronizarDashboard(r,env);}catch(e){console.error(e);return json({error:e instanceof Error ? e.message : "Falha ao sincronizar o Dashboard."},502);} }
   if(path==="/api/admin/monitor") { try{return await adminMonitor(r,env);}catch{return json({error:"Falha ao consultar recurso administrativo."},502);} }
   if(path==="/api/exportar") { try{return await exportarCsv(r,env);}catch{return json({error:"Não foi possível gerar o CSV agora."},502);} }
   return env.ASSETS.fetch(r);
  },
- async scheduled(_event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+ async scheduled(event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+  if (event.cron === "*/15 * * * *") {
+    ctx.waitUntil(sincronizarDashboard(env).catch((e) => { console.error("Sincronização do Dashboard falhou:", e); }));
+    return;
+  }
   ctx.waitUntil(captureSnapshot(env).catch((e) => { console.error("Monitoramento diário falhou:", e); }));
  }
 };
