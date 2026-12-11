@@ -107,7 +107,8 @@ export function Sistema({ session }: { session: Session }) {
 
       return recebidos.filter((p) => {
         if (idsRetirados.has(p.id)) return false;
-        const recebidoEm = p.resolvido_em ?? p.created_at;
+        // Compara com a criação do registro de recebimento: o envio pode ser gravado antes da confirmação física.
+        const recebidoEm = p.created_at;
         return !(datasEnvio.get(chavePedido(p.empresa_codigo, p.numero)) ?? []).some((data) => data > recebidoEm);
       }).sort((a, b) => {
         const dataA = new Date(a.resolvido_em ?? a.created_at).getTime();
