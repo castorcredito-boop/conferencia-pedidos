@@ -5,7 +5,7 @@ import { LogOut, FileText, AlertTriangle, Clock, ArrowRight } from "lucide-react
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SETOR_LABEL, chavePedido, type Pedido, type Setor } from "@/lib/pedidos";
+import { EMPRESA_LABEL, SETOR_LABEL, chavePedido, type Pedido, type Setor } from "@/lib/pedidos";
 import { AbaEnviar, AbaConferencia, AbaDevolvidos, AbaBusca, AbaConsultaDiaria, AbaPendentesFinanceiro, AbaClassificarEmpresas } from "./Abas";
 import { AbaAcessos } from "./AbaAcessos";
 import { TrocarSenha } from "./TrocarSenha";
@@ -203,15 +203,22 @@ export function Sistema({ session }: { session: Session }) {
   const meusPendentes = lista.filter((p) => p.setor_origem === setor && p.status === "aguardando");
   const devolvidos = pendenciasDevolvidos;
   const hoje = new Date().toDateString();
+  // Confirmados hoje: pedidos que este setor recebeu e confirmou, separados por empresa.
   const confirmadosHoje = lista.filter(
-    (p) => p.status === "confirmado" && p.resolvido_em && new Date(p.resolvido_em).toDateString() === hoje && (p.setor_destino === setor || p.setor_origem === setor),
+    (p) => p.status === "confirmado" && p.resolvido_em && new Date(p.resolvido_em).toDateString() === hoje && p.setor_destino === setor,
   );
+  const ORDEM_EMPRESAS = ["10", "30", "20", "09"] as const;
+  const confirmadosPorEmpresa = ORDEM_EMPRESAS.map((codigo) => ({
+    nome: EMPRESA_LABEL[codigo],
+    valor: confirmadosHoje.filter((p) => p.empresa_codigo === codigo).length,
+  }));
+  const totalConfirmadosHoje = confirmadosPorEmpresa.reduce((soma, e) => soma + e.valor, 0);
 
   const stats = [
     { label: "Na minha fila", valor: minhaFila.length, tom: "text-accent" },
     { label: "Enviados aguardando", valor: meusPendentes.length, tom: "text-foreground" },
     { label: "Devolvidos p/ mim", valor: devolvidos.length, tom: "text-destructive" },
-    { label: "Confirmados hoje", valor: confirmadosHoje.length, tom: "text-success" },
+    { label: "Confirmados hoje", valor: totalConfirmadosHoje, tom: "text-success", detalhe: confirmadosPorEmpresa },
   ];
 
   return (
@@ -247,6 +254,20 @@ export function Sistema({ session }: { session: Session }) {
             <div key={s.label} className="rounded-lg border bg-card p-4 shadow-card">
               <p className="text-xs uppercase tracking-wider text-muted-foreground">{s.label}</p>
               <p className={`mt-1 font-mono text-3xl font-semibold ${s.tom}`}>{s.valor}</p>
+              {"detalhe" in s && s.detalhe && (
+                <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                  {s.detalhe.map((d) => (
+                    <li key={d.nome} className="flex justify-between gap-4">
+                      <span>{d.nome}</span>
+                      <span className="font-mono text-foreground">{d.valor}</span>
+                    </li>
+                  ))}
+                  <li className="flex justify-between gap-4 border-t pt-0.5 font-semibold text-foreground">
+                    <span>Total</span>
+                    <span className="font-mono">{s.valor}</span>
+                  </li>
+                </ul>
+              )}
             </div>
           ))}
         </section>
