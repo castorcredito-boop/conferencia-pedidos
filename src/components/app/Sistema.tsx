@@ -250,26 +250,27 @@ export function Sistema({ session }: { session: Session }) {
 
       <main className="mx-auto max-w-6xl px-4 py-6">
         <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {stats.map((s) => (
-            <div key={s.label} className="rounded-lg border bg-card p-4 shadow-card">
-              <p className="text-xs uppercase tracking-wider text-muted-foreground">{s.label}</p>
-              <p className={`mt-1 font-mono text-3xl font-semibold ${s.tom}`}>{s.valor}</p>
-              {"detalhe" in s && s.detalhe && (
-                <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+          {stats.map((s) =>
+            "detalhe" in s && s.detalhe ? (
+              <div key={s.label} className="rounded-lg border bg-card p-4 text-center shadow-card">
+                <p className="text-sm font-bold">{s.label}:</p>
+                <p className={`mt-1 font-mono text-4xl font-bold ${s.tom}`}>{s.valor}</p>
+                <ul className="mx-auto mt-3 grid w-fit grid-cols-2 gap-x-6 gap-y-1 text-sm">
                   {s.detalhe.map((d) => (
-                    <li key={d.nome} className="flex justify-between gap-4">
-                      <span>{d.nome}</span>
-                      <span className="font-mono text-foreground">{d.valor}</span>
+                    <li key={d.nome} className="flex justify-between gap-2">
+                      <span className="font-semibold">{d.nome}:</span>
+                      <span className="font-mono">{d.valor}</span>
                     </li>
                   ))}
-                  <li className="flex justify-between gap-4 border-t pt-0.5 font-semibold text-foreground">
-                    <span>Total</span>
-                    <span className="font-mono">{s.valor}</span>
-                  </li>
                 </ul>
-              )}
-            </div>
-          ))}
+              </div>
+            ) : (
+              <div key={s.label} className="rounded-lg border bg-card p-4 shadow-card">
+                <p className="text-xs uppercase tracking-wider text-muted-foreground">{s.label}</p>
+                <p className={`mt-1 font-mono text-3xl font-semibold ${s.tom}`}>{s.valor}</p>
+              </div>
+            ),
+          )}
         </section>
 
         {(minhaFila.length > 0 || devolvidos.length > 0) && (
